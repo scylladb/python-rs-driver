@@ -1,0 +1,82 @@
+//! Adapters that change values of user types into values the serializer accepts.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::ptr;
+use std::sync::Mutex;
+
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::sync::MutexExt;
+use pyo3::types::PyType;
+
+type WriterMap = HashMap<TypeKey, Py<PyAny>>;
+
+/// A Python type, compared by identity. The key owns the type, so its address stays valid.
+#[derive(Debug, Clone)]
+struct TypeKey(Py<PyType>);
+
+impl TypeKey {
+    fn new(typ: Bound<'_, PyType>) -> Self {
+        Self(typ.unbind())
+    }
+}
+
+impl PartialEq for TypeKey {
+    fn eq(&self, other: &Self) -> bool {
+        ptr::eq(self.0.as_ptr(), other.0.as_ptr())
+    }
+}
+
+impl Eq for TypeKey {}
+
+impl Hash for TypeKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        ptr::hash(self.0.as_ptr(), state);
+    }
+}
+
+/// The Python `Adapters` registry.
+#[pyclass(module = "scylla.adapters", name = "Adapters", frozen)]
+pub(crate) struct PyAdapters {
+    registry: Mutex<Adapters>,
+}
+
+#[pymethods]
+impl PyAdapters {
+    #[new]
+    fn new() -> Self {
+        Self {
+            registry: Mutex::default(),
+        }
+    }
+
+    fn register_writer(
+        &self,
+        py: Python<'_>,
+        cls: Bound<'_, PyType>,
+        adapter: Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        if !adapter.is_callable() {
+            return Err(PyTypeError::new_err("The adapter must be callable."));
+        }
+        self.registry
+            .lock_py_attached(py)
+            .unwrap()
+            .writers
+            .insert(TypeKey::new(cls), adapter.unbind());
+        Ok(())
+    }
+}
+
+/// The adapters registered for each Python type.
+#[derive(Debug, Default)]
+pub(crate) struct Adapters {
+    writers: WriterMap,
+}
+
+#[pymodule]
+pub(crate) fn adapters(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PyAdapters>()?;
+    Ok(())
+}
