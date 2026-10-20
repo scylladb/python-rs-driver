@@ -920,6 +920,31 @@ async def test_vector_serialization_rejects_wrong_dimension(session: Session, ta
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
+@pytest.mark.parametrize(
+    ("element_type", "name", "vector"),
+    [
+        ("float", "float", [1.0, None, 2.0]),
+        ("text", "text", ["a", None, "b"]),
+        ("frozen<list<int>>", "list", [[1], None, [2]]),
+    ],
+)
+async def test_vector_serialization_rejects_none_element(
+    session: Session, table_factory: TableFactory, element_type: str, name: str, vector: list[object]
+):
+    table = await table_factory(
+        f"id int PRIMARY KEY, embedding vector<{element_type}, 3>",
+        f"vector_none_{name}_table",
+    )
+
+    with pytest.raises(InvalidValueSerializationError) as exc_info:
+        await session.execute(f"INSERT INTO {table} (id, embedding) VALUES (?, ?)", (1, vector))
+
+    assert exc_info.value.bind_marker == 1
+    assert "vector element cannot be none" in str(exc_info.value).lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
 async def test_list_serialization(session: Session, table_factory: TableFactory):
     table = await table_factory(
         "id int PRIMARY KEY, tags list<text>, scores list<int>",
