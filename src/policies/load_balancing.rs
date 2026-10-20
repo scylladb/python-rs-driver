@@ -538,7 +538,12 @@ impl CustomLoadBalancingPolicy {
             Arc::from_raw(incoming_ptr)
         };
 
-        let new_py_cluster_state = Py::new(py, PyClusterState::try_from(Arc::clone(&new_arc))?)?;
+        // No adapters: a policy gets the token from the driver and has no reason to compute one.
+        // Also, the policy is set on a profile or statement, so each call would need the session's.
+        let new_py_cluster_state = Py::new(
+            py,
+            PyClusterState::new(Arc::clone(&new_arc), Arc::default())?,
+        )?;
         *cache = Some((new_arc, new_py_cluster_state.clone_ref(py)));
 
         Ok(new_py_cluster_state)
