@@ -36,7 +36,7 @@ impl Hash for TypeKey {
     }
 }
 
-/// The Python `Adapters` registry.
+/// The Python `Adapters` registry. A session copies it when it connects.
 #[pyclass(module = "scylla.adapters", name = "Adapters", frozen)]
 pub(crate) struct PyAdapters {
     registry: Mutex<Adapters>,
@@ -69,8 +69,16 @@ impl PyAdapters {
     }
 }
 
+impl PyAdapters {
+    /// Copies the registry, so later changes do not reach a connected session.
+    pub(crate) fn snapshot(&self, py: Python<'_>) -> Adapters {
+        // Cloning a `Py` is safe here: `py` shows that this thread is attached to Python.
+        self.registry.lock_py_attached(py).unwrap().clone()
+    }
+}
+
 /// The adapters registered for each Python type.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Adapters {
     writers: WriterMap,
 }
