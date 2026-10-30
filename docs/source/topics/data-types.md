@@ -34,9 +34,14 @@ The table below shows the default Python objects returned by the driver when rea
 | `set<T>` | `set` | `set` |
 | `map<K, V>` | `dict` | `dict` |
 | `tuple<...>` | `tuple` | `tuple` |
-| `udt` | `dict[str, object]` | `dict[str, object]` |
+| `udt` | `dict[str, object]`, or the class registered with `Adapters.register_udt()` | `dict[str, object]`, or an object of the registered class |
 | `vector<T>` | `list` | `list` |
 | `null` | `None` | `None` |
 
 Values supplied by the user are validated against the CQL types expected by the database schema. If a value does not match the expected type, the driver returns an error.
 The set of accepted input types may be extended in the future. For now, the accepted input types use the same Python object kinds as the default values returned by the driver.
+
+```{warning}
+The driver does not check the UDT field types against the annotations of the class
+registered with `Adapters.register_udt()`. On read, each field gets its type from the schema.
+```
