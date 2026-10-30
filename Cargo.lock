@@ -782,6 +782,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures",
+ "hashbrown 0.17.2",
  "log",
  "openssl",
  "pin-project-lite",

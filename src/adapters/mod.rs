@@ -7,12 +7,26 @@ use std::hash::{Hash, Hasher};
 use std::ptr;
 use std::sync::Mutex;
 
+use hashbrown::Equivalent;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::PyType;
 
 type WriterMap = HashMap<TypeKey, Py<PyAny>>;
+
+/// UDT classes by (keyspace, UDT name).
+type UdtClassMap = hashbrown::HashMap<(String, String), Py<PyType>>;
+
+/// A borrowed (keyspace, UDT name) key, so a lookup does not allocate.
+#[derive(Hash)]
+struct UdtKeyRef<'a>(&'a str, &'a str);
+
+impl Equivalent<(String, String)> for UdtKeyRef<'_> {
+    fn equivalent(&self, key: &(String, String)) -> bool {
+        self.0 == key.0 && self.1 == key.1
+    }
+}
 
 /// A Python type, compared by identity. The key owns the type, so its address stays valid.
 #[derive(Debug, Clone)]
@@ -69,6 +83,14 @@ impl PyAdapters {
             .insert(TypeKey::new(cls), adapter.unbind());
         Ok(())
     }
+
+    fn register_udt(&self, py: Python<'_>, keyspace: String, name: String, cls: Bound<'_, PyType>) {
+        self.registry
+            .lock_py_attached(py)
+            .unwrap()
+            .udt_classes
+            .insert((keyspace, name), cls.unbind());
+    }
 }
 
 impl PyAdapters {
@@ -83,6 +105,7 @@ impl PyAdapters {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Adapters {
     writers: WriterMap,
+    udt_classes: UdtClassMap,
 }
 
 impl Adapters {
@@ -110,6 +133,12 @@ impl Adapters {
                 .skip(1)
                 .find_map(|base| self.writer_for_type(py, base.cast::<PyType>().ok()?))
         })
+    }
+
+    /// The class registered for the UDT `name` in `keyspace`.
+    #[expect(dead_code)]
+    pub(crate) fn udt_class(&self, keyspace: &str, name: &str) -> Option<&Py<PyType>> {
+        self.udt_classes.get(&UdtKeyRef(keyspace, name))
     }
 }
 
