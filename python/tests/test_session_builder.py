@@ -25,14 +25,19 @@ from scylla.errors import (
     AddressTranslationError,
     AddressTranslationFailed,
     AuthenticationFailed,
+    BrokenConnection,
+    BrokenConnectionInFlight,
+    BrokenConnectionInPool,
     ConnectionAuthenticationFailed,
     ConnectionPoolBroken,
+    ConnectionPoolError,
     ConnectionSetupFailed,
     ConnectTimeout,
     ContactPointError,
     HostFilterError,
     HostnameResolutionFailed,
     NoKnownNodes,
+    RequestFailedError,
     SessionConfigError,
 )
 from scylla.policies.address_translator import AddressTranslator, DictAddressTranslator, UntranslatedPeer
@@ -835,6 +840,7 @@ async def test_connect_to_closed_port_fails():
     [
         ConnectTimeout,
         AddressTranslationFailed,
+        BrokenConnectionInPool,
         ConnectionSetupFailed,
         ConnectionAuthenticationFailed,
     ],
@@ -849,3 +855,8 @@ def test_connection_class_bases():
     # A connection-level failure, not the server's error response, so it is not AuthenticationFailed.
     assert not issubclass(ConnectionAuthenticationFailed, AuthenticationFailed)
     assert issubclass(AddressTranslationFailed, AddressTranslationError)
+    # `except BrokenConnection` catches both. The second base tells if the request was sent.
+    assert issubclass(BrokenConnectionInPool, BrokenConnection)
+    assert issubclass(BrokenConnectionInFlight, BrokenConnection)
+    assert not issubclass(BrokenConnectionInPool, RequestFailedError)
+    assert not issubclass(BrokenConnectionInFlight, ConnectionPoolError)

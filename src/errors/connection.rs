@@ -7,8 +7,8 @@ use scylla::errors::{
 };
 
 use crate::errors::{
-    AddressTranslationFailed, ConnectTimeout, ConnectionAuthenticationFailed, ConnectionPoolBroken,
-    ConnectionSetupFailed, with_cause,
+    AddressTranslationFailed, BrokenConnectionInPool, ConnectTimeout,
+    ConnectionAuthenticationFailed, ConnectionPoolBroken, ConnectionSetupFailed, with_cause,
 };
 
 /// Maps `last_connection_error` of a broken pool.
@@ -27,9 +27,10 @@ pub(crate) fn pool_broken_to_pyerr(
         ConnectionError::IoError(e) => {
             with_cause(py_err!(ConnectionPoolBroken, message), io_error_to_pyerr(e))
         }
-        ConnectionError::BrokenConnection(_)
-        | ConnectionError::NoSourcePortForShard(_)
-        | ConnectionError::UseKeyspaceError(_) => py_err!(ConnectionPoolBroken, message),
+        ConnectionError::BrokenConnection(_) => py_err!(BrokenConnectionInPool, message),
+        ConnectionError::NoSourcePortForShard(_) | ConnectionError::UseKeyspaceError(_) => {
+            py_err!(ConnectionPoolBroken, message)
+        }
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -77,7 +78,7 @@ pub(crate) fn setup_request_error_to_pyerr(
             py_err!(py, ConnectionAuthenticationFailed, message; request_kind)
         }
         ConnectionSetupRequestErrorKind::BrokenConnection(_) => {
-            py_err!(ConnectionPoolBroken, message)
+            py_err!(BrokenConnectionInPool, message)
         }
         ConnectionSetupRequestErrorKind::DbError(_, _)
         | ConnectionSetupRequestErrorKind::CqlRequestSerialization(_)
