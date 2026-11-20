@@ -269,6 +269,33 @@ class KeyspaceNameMismatch(UseKeyspaceError):
     expected: str
     received: str
 
+class BrokenConnectionKind(IntEnum):
+    """Why an established connection died."""
+
+    KeepaliveTimeout = ...
+    """The node did not answer a keepalive request in time."""
+
+    KeepaliveFailed = ...
+    """The keepalive request failed."""
+
+    WriteFailed = ...
+    """Writing to the socket failed."""
+
+    FrameParseFailed = ...
+    """The driver could not parse a response frame header."""
+
+    UnexpectedStreamId = ...
+    """The node sent a frame with a stream id that has no request."""
+
+    EventHandlingFailed = ...
+    """The driver could not handle a server event."""
+
+    TooManyOrphanedStreams = ...
+    """Too many requests timed out on the connection, so the driver closed it."""
+
+    ChannelClosed = ...
+    """The connection was already dead for another reason."""
+
 class ConnectFailed(ExecutionError):
     """The driver could not open a connection to a node.
 
@@ -328,7 +355,16 @@ class RepreparedIdChanged(PrepareError, RequestFailedError):
     reprepared_id: bytes
 
 class RepreparedIdMissingInBatch(PrepareError, RequestFailedError): ...
-class BrokenConnection(RequestFailedError): ...
+
+class BrokenConnection(RequestFailedError):
+    """An open connection to a node died.
+
+    When a request raises it, the request was using the connection, so the node possibly
+    executed the request. `kind` tells why the connection died.
+    """
+
+    kind: BrokenConnectionKind | None
+
 class ConnectionBusy(RequestFailedError): ...
 class NonfinishedPagingState(RequestFailedError): ...
 class ProtocolError(RequestFailedError): ...

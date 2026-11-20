@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -5,8 +6,8 @@ use pyo3::exceptions::{PyConnectionRefusedError, PyKeyError, PyTimeoutError};
 use pyo3::prelude::*;
 use scylla::deserialize::TypeCheckError;
 use scylla::errors::{
-    ConnectionError, CustomTranslationError, DbError, ExecutionError, RequestAttemptError,
-    TracingError,
+    BrokenConnectionErrorKind, ConnectionError, ConnectionPoolError, CustomTranslationError,
+    DbError, ExecutionError, RequestAttemptError, TracingError,
 };
 use scylla::serialize::SerializationError;
 use scylla::statement::Consistency;
@@ -14,8 +15,10 @@ use scylla::statement::Consistency;
 use crate::errors::connection::connection_error_to_pyerr;
 use crate::errors::request::{execution_error_to_pyerr, tracing_error_to_pyerr};
 use crate::errors::{
-    AddressTranslationFailed, AlreadyExists, ConnectFailed, DatabaseError, OperationTimedOut,
-    ReadTimeout, ResponseParseError, SerializeFailedError, TraceUnavailable, Unavailable,
+    AddressTranslationFailed, AlreadyExists, BrokenConnection, ConnectFailed, ConnectionPoolBroken,
+    ConnectionPoolError as PyConnectionPoolError, DatabaseError, OperationTimedOut,
+    PyBrokenConnectionKind, ReadTimeout, RequestFailedError, ResponseParseError,
+    SerializeFailedError, TraceUnavailable, Unavailable,
 };
 use crate::serialize::error::serialization_error_to_pyerr;
 
@@ -140,6 +143,56 @@ fn unreadable_trace_rows_raise_response_parse_error() {
 }
 
 #[test]
+fn broken_pool_keeps_the_last_connection_error() {
+    Python::initialize();
+    let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+    let dead = BrokenConnectionErrorKind::KeepaliveTimeout(address).into();
+    Python::attach(|py| {
+        let err = broken_pool(py, ConnectionError::BrokenConnection(dead));
+        assert!(err.is_instance_of::<ConnectionPoolBroken>(py));
+        assert!(err.is_instance_of::<RequestFailedError>(py));
+        assert!(!err.is_instance_of::<BrokenConnection>(py));
+
+        let last_connection_error = last_connection_error(py, &err);
+        assert!(last_connection_error.is_instance_of::<BrokenConnection>(py));
+        // A dead connection is not a client timer.
+        assert!(!last_connection_error.is_instance_of::<PyTimeoutError>(py));
+    });
+}
+
+#[test]
+fn request_keepalive_timeout_is_broken_connection() {
+    Python::initialize();
+    let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+    let err = ExecutionError::LastAttemptError(RequestAttemptError::BrokenConnectionError(
+        BrokenConnectionErrorKind::KeepaliveTimeout(address).into(),
+    ));
+    Python::attach(|py| {
+        let err = execution_error_to_pyerr(py, &err, err.to_string());
+        assert!(err.is_instance_of::<BrokenConnection>(py));
+        assert!(err.is_instance_of::<RequestFailedError>(py));
+        assert!(!err.is_instance_of::<PyConnectionPoolError>(py));
+        assert_eq!(
+            attr::<PyBrokenConnectionKind>(py, &err, "kind"),
+            PyBrokenConnectionKind::KeepaliveTimeout
+        );
+    });
+}
+
+#[test]
+fn request_broken_connection_is_not_broken_pool() {
+    Python::initialize();
+    let err = ExecutionError::LastAttemptError(RequestAttemptError::BrokenConnectionError(
+        BrokenConnectionErrorKind::ChannelError.into(),
+    ));
+    Python::attach(|py| {
+        let err = execution_error_to_pyerr(py, &err, err.to_string());
+        assert!(err.is_instance_of::<BrokenConnection>(py));
+        assert!(!err.is_instance_of::<ConnectionPoolBroken>(py));
+    });
+}
+
+#[test]
 fn translator_exception_is_the_cause() {
     Python::initialize();
     let raised = PyKeyError::new_err("10.0.0.5");
@@ -166,6 +219,51 @@ fn refused_connection_is_the_cause_of_connect_failed() {
 }
 
 #[test]
+fn dropped_connection_keeps_its_kind_on_both_paths() {
+    Python::initialize();
+    let kinds: Vec<(fn() -> BrokenConnectionErrorKind, PyBrokenConnectionKind)> = vec![
+        (
+            || BrokenConnectionErrorKind::KeepaliveTimeout(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            PyBrokenConnectionKind::KeepaliveTimeout,
+        ),
+        (
+            || BrokenConnectionErrorKind::KeepaliveRequestError(Arc::new(std::fmt::Error)),
+            PyBrokenConnectionKind::KeepaliveFailed,
+        ),
+        (
+            || BrokenConnectionErrorKind::WriteError(std::io::ErrorKind::BrokenPipe.into()),
+            PyBrokenConnectionKind::WriteFailed,
+        ),
+        (
+            || BrokenConnectionErrorKind::UnexpectedStreamId(7),
+            PyBrokenConnectionKind::UnexpectedStreamId,
+        ),
+        (
+            || BrokenConnectionErrorKind::TooManyOrphanedStreamIds(3),
+            PyBrokenConnectionKind::TooManyOrphanedStreams,
+        ),
+        (
+            || BrokenConnectionErrorKind::ChannelError,
+            PyBrokenConnectionKind::ChannelClosed,
+        ),
+    ];
+    for (make, expected) in kinds {
+        let on_request = ExecutionError::LastAttemptError(
+            RequestAttemptError::BrokenConnectionError(make().into()),
+        );
+        Python::attach(|py| {
+            let on_request = execution_error_to_pyerr(py, &on_request, on_request.to_string());
+            let in_pool = broken_pool(py, ConnectionError::BrokenConnection(make().into()));
+            let in_pool = last_connection_error(py, &in_pool);
+            for err in [&on_request, &in_pool] {
+                assert!(err.is_instance_of::<BrokenConnection>(py));
+                assert_eq!(attr::<PyBrokenConnectionKind>(py, err, "kind"), expected);
+            }
+        });
+    }
+}
+
+#[test]
 fn unlocated_serialization_failure_has_none_bind_marker() {
     Python::initialize();
     let err = SerializationError::new(std::fmt::Error);
@@ -174,4 +272,15 @@ fn unlocated_serialization_failure_has_none_bind_marker() {
         assert!(err.is_instance_of::<SerializeFailedError>(py));
         assert!(err.value(py).getattr("bind_marker").unwrap().is_none());
     });
+}
+
+fn broken_pool(py: Python<'_>, last_connection_error: ConnectionError) -> PyErr {
+    let err = ExecutionError::ConnectionPoolError(ConnectionPoolError::Broken {
+        last_connection_error,
+    });
+    execution_error_to_pyerr(py, &err, err.to_string())
+}
+
+fn last_connection_error(py: Python<'_>, err: &PyErr) -> PyErr {
+    PyErr::from_value(err.value(py).getattr("last_connection_error").unwrap())
 }
