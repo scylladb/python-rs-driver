@@ -151,6 +151,8 @@ If a type has both, the adapter takes precedence. So you can change how the driv
 
 ### User defined types
 
+By default, the driver reads a user defined type as a namedtuple of its fields, named after the type, so `row.address.street` works. Use `_asdict()` to get a `dict`. If a field name is not a valid Python identifier, the namedtuple uses a changed name, and the driver logs a warning.
+
 Register a class for a user defined type, and the driver writes and reads values of that type as objects of the class:
 
 ```python
@@ -177,6 +179,13 @@ The driver gets the fields from the type in the schema and matches them by name:
 ```{warning}
 The driver does not check the field types against the annotations of the class.
 On read, each field gets its type from the schema, without an error.
+```
+
+To read one user defined type as a `dict`, register `dict` as its class. To read every user defined type as a `dict`, register `dict` as the reader for `CqlUserDefinedType`:
+
+```python
+adapters.register_udt("shop", "address", dict)
+adapters.register_reader(CqlUserDefinedType, dict)
 ```
 
 ### Reading values as your own types
