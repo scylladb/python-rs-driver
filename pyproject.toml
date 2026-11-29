@@ -52,7 +52,7 @@ dev = [
 
 
 coverage = [
-    "coverage==7.17.4",
+    "coverage==7.18.0",
 ]
 
 tls-integration = [
