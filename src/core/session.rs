@@ -115,7 +115,7 @@ impl SessionCore {
 
         let request = if paged {
             ExecutionParams::Paged {
-                prepared: Arc::new(BoundStatement::new(kind, values)?),
+                statement: Arc::new(BoundStatement::new(kind, values)?),
                 paging_state: paging_state.unwrap_or_else(PagingState::start),
             }
         } else {
@@ -124,20 +124,20 @@ impl SessionCore {
             }
 
             ExecutionParams::Unpaged {
-                prepared: BoundStatement::new(kind, values)?,
+                statement: BoundStatement::new(kind, values)?,
             }
         };
 
         Ok(async move {
             match request {
-                ExecutionParams::Unpaged { prepared } => {
-                    self.execute_unpaged(prepared, effective_factory).await
+                ExecutionParams::Unpaged { statement } => {
+                    self.execute_unpaged(statement, effective_factory).await
                 }
                 ExecutionParams::Paged {
-                    prepared,
+                    statement,
                     paging_state,
                 } => {
-                    self.execute_paged(prepared, paging_state, effective_factory)
+                    self.execute_paged(statement, paging_state, effective_factory)
                         .await
                 }
             }
@@ -240,10 +240,10 @@ impl SessionCore {
 
     async fn execute_unpaged(
         self,
-        prepared: BoundStatement,
+        statement: BoundStatement,
         factory: PyRowFactory,
     ) -> Result<PendingRequestResult, DriverExecuteError> {
-        let result = match prepared {
+        let result = match statement {
             BoundStatement::Prepared(p, serialized_values) => self
                 .inner
                 .execute_unstable(&p, &serialized_values, false, PagingState::start())
@@ -267,7 +267,7 @@ impl SessionCore {
 
     async fn execute_paged(
         self,
-        prepared: Arc<BoundStatement>,
+        statement: Arc<BoundStatement>,
         paging_state: PagingState,
         factory: PyRowFactory,
     ) -> Result<PendingRequestResult, DriverExecuteError> {
@@ -275,7 +275,7 @@ impl SessionCore {
         let (result, paging_response) = fetch_page(
             Arc::clone(&self.inner),
             paging_state,
-            Arc::clone(&prepared),
+            Arc::clone(&statement),
             TaskExecutionMode::Inline,
         )
         .await?;
@@ -283,21 +283,21 @@ impl SessionCore {
         let traces = TraceLog::new(result.tracing_id());
         Ok(PendingRequestResult::new(
             result,
-            Pager::paged(paging_response, self.inner, prepared, traces),
+            Pager::paged(paging_response, self.inner, statement, traces),
             factory,
         ))
     }
 }
 
-/// Requests one page of `prepared`, running it where `mode` says.
+/// Requests one page of `statement`, running it where `mode` says.
 pub(crate) async fn fetch_page(
     session: Arc<Session>,
     paging_state: PagingState,
-    prepared: Arc<BoundStatement>,
+    statement: Arc<BoundStatement>,
     mode: TaskExecutionMode,
 ) -> Result<(QueryResult, PagingStateResponse), DriverExecuteError> {
     let page = async move {
-        match &*prepared {
+        match &*statement {
             BoundStatement::Prepared(p, serialized_values) => session
                 .execute_unstable(p, serialized_values, true, paging_state)
                 .await
@@ -320,10 +320,10 @@ pub(crate) async fn fetch_page(
 /// holds the GIL.
 enum ExecutionParams {
     Unpaged {
-        prepared: BoundStatement,
+        statement: BoundStatement,
     },
     Paged {
-        prepared: Arc<BoundStatement>,
+        statement: Arc<BoundStatement>,
         paging_state: PagingState,
     },
 }
