@@ -229,7 +229,7 @@ impl<'a, 'py> PyAnyWrapper<'a, 'py> {
         writer: Pending<'b>,
         context: &AdapterContext<'_>,
     ) -> Result<WrittenCellProof<'b>, SerializationError> {
-        match self.try_serialize_arbitrary_value(typ, writer, context) {
+        match self.try_serialize_builtin(typ, writer, context) {
             Ok(proof) => Ok(proof),
             Err(WriteError::Rejected(writer, mismatch)) => {
                 self.serialize_adapted(typ, writer, mismatch, context)
@@ -251,7 +251,7 @@ impl<'a, 'py> PyAnyWrapper<'a, 'py> {
         };
         let adapted = PyAnyWrapper::new(&adapted);
         adapted
-            .try_serialize_arbitrary_value(typ, writer, context)
+            .try_serialize_builtin(typ, writer, context)
             .map_err(|error| adapted.final_error(typ, error))
     }
 
@@ -272,8 +272,8 @@ impl<'a, 'py> PyAnyWrapper<'a, 'py> {
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
-    /// Writes the value, or gives back the unused writer if its Python type is not accepted.
-    fn try_serialize_arbitrary_value<'b>(
+    /// Writes the value without adapters, or gives back the unused writer on a type mismatch.
+    fn try_serialize_builtin<'b>(
         &self,
         typ: &ColumnType,
         writer: Pending<'b>,
