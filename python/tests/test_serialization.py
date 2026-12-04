@@ -19,7 +19,6 @@ from scylla.errors import (
     RowSerializationError,
     SerializationError,
     TypeMismatchSerializationError,
-    UnsupportedTypeSerializationError,
     ValueOverflowSerializationError,
     ValueSerializationError,
     WrongNumberOfValues,
@@ -1040,7 +1039,6 @@ async def test_tuple_serialization_accepts_too_few_elements(session: Session, ta
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
-@pytest.mark.xfail(strict=True, raises=UnsupportedTypeSerializationError, reason="a None tuple element is not written")
 async def test_tuple_serialization_writes_none_element_as_null(session: Session, table_factory: TableFactory):
     table = await table_factory("id int PRIMARY KEY, v frozen<tuple<text, int, text>>", "tuple_none_table")
 
@@ -1149,7 +1147,6 @@ async def test_udt(session: Session, table_factory: TableFactory):
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
-@pytest.mark.xfail(strict=True, raises=UnsupportedTypeSerializationError, reason="a None UDT field is not written")
 async def test_udt_writes_none_field_as_null(session: Session, table_factory: TableFactory):
     await ddl(
         session,
