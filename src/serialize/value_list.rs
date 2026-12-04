@@ -3,6 +3,7 @@ use crate::serialize::error::{
     BindMarker, DriverRowSerializationError, DriverValueSerializationError,
 };
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use pyo3::exceptions::{PyKeyError, PyTypeError};
@@ -244,7 +245,10 @@ fn serialize_mapping<'py>(
     let dict_len = value_list
         .len()
         .map_err(DriverRowSerializationError::python_interop_failed)?;
-    length_equality_check(dict_len, ctx.columns().len())?;
+
+    // Bind marker names can repeat (Cassandra-compatible mode), and one key serves all of them.
+    let distinct_names: HashSet<&str> = ctx.columns().iter().map(|col| col.name()).collect();
+    length_equality_check(dict_len, distinct_names.len())?;
 
     for col in ctx.columns().iter() {
         let value_failed = |err| {

@@ -54,7 +54,6 @@ async def duplicate_names_session(
 
 @pytest.mark.asyncio
 @pytest.mark.requires_ccm
-@pytest.mark.xfail(strict=True, reason="#43: a dict must have one value for each distinct bind marker name")
 async def test_dict_binds_one_value_to_repeated_bind_marker(duplicate_names_session: Session):
     await duplicate_names_session.execute("INSERT INTO duplicate_names (id, col) VALUES (:x, :x)", {"x": 7})
 
@@ -67,7 +66,6 @@ async def test_dict_binds_one_value_to_repeated_bind_marker(duplicate_names_sess
 
 @pytest.mark.asyncio
 @pytest.mark.requires_ccm
-@pytest.mark.xfail(strict=True, reason="#43: a dict must have one value for each distinct bind marker name")
 async def test_dict_with_repeated_bind_marker_rejects_unused_key(duplicate_names_session: Session):
     with pytest.raises(WrongNumberOfValues):
         await duplicate_names_session.execute(
