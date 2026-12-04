@@ -920,6 +920,31 @@ async def test_vector_serialization_rejects_wrong_dimension(session: Session, ta
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
+@pytest.mark.parametrize(
+    ("element_type", "name", "vector"),
+    [
+        ("float", "float", [1.0, None, 2.0]),
+        ("text", "text", ["a", None, "b"]),
+        ("frozen<list<int>>", "list", [[1], None, [2]]),
+    ],
+)
+async def test_vector_serialization_rejects_none_element(
+    session: Session, table_factory: TableFactory, element_type: str, name: str, vector: list[object]
+):
+    table = await table_factory(
+        f"id int PRIMARY KEY, embedding vector<{element_type}, 3>",
+        f"vector_none_{name}_table",
+    )
+
+    with pytest.raises(InvalidValueSerializationError) as exc_info:
+        await session.execute(f"INSERT INTO {table} (id, embedding) VALUES (?, ?)", (1, vector))
+
+    assert exc_info.value.bind_marker == 1
+    assert "vector element cannot be none" in str(exc_info.value).lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
 async def test_list_serialization(session: Session, table_factory: TableFactory):
     table = await table_factory(
         "id int PRIMARY KEY, tags list<text>, scores list<int>",
@@ -1039,6 +1064,19 @@ async def test_tuple_serialization_accepts_too_few_elements(session: Session, ta
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
+async def test_tuple_serialization_writes_none_element_as_null(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, v frozen<tuple<text, int, text>>", "tuple_none_table")
+
+    await session.execute(f"INSERT INTO {table} (id, v) VALUES (?, ?)", (1, ("a", None, "c")))
+    result = await session.execute(f"SELECT id FROM {table} WHERE v = ('a', null, 'c') ALLOW FILTERING")
+    row = await result.first_row()
+
+    assert row is not None
+    assert row["id"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
 async def test_null_values(session: Session, table_factory: TableFactory):
     table = await table_factory(
         "id int PRIMARY KEY, name text, score double, tags list<text>",
@@ -1130,6 +1168,31 @@ async def test_udt(session: Session, table_factory: TableFactory):
     await session.execute(f"INSERT INTO {table} (id, addr) VALUES (?, ?)", (2, asdict(address)))
 
     await session.execute(f"SELECT * from {table}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_udt_writes_none_field_as_null(session: Session, table_factory: TableFactory):
+    await ddl(
+        session,
+        """
+        CREATE TYPE IF NOT EXISTS address (
+            street text,
+            city text,
+            zip_code int
+        )
+    """,
+    )
+
+    table = await table_factory("id int PRIMARY KEY, addr address", "udt_none_table")
+
+    partial = {"street": None, "city": "Anytown", "zip_code": None}
+    await session.execute(f"INSERT INTO {table} (id, addr) VALUES (?, ?)", (1, partial))
+    result = await session.execute(f"SELECT addr FROM {table} WHERE id = 1")
+    row = await result.first_row()
+
+    assert row is not None
+    assert row["addr"] == partial
 
 
 @pytest.mark.asyncio
