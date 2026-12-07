@@ -28,8 +28,6 @@ from scylla.tls import TlsContext, VerifyMode
 
 pytestmark = pytest.mark.requires_ccm
 
-SCYLLA_VERSION = "release:2026.2.5"
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Certificate generation helpers
@@ -225,7 +223,6 @@ def tls_cluster_mutual(
     """ScyllaDB cluster with mutual TLS (server verifies client cert)."""
     cluster = create_scylla_cluster(
         name="tls_mutual",
-        scylla_version=SCYLLA_VERSION,
         nodes=1,
         ipprefix="127.0.1.",
         config={
@@ -252,7 +249,6 @@ def tls_cluster_server_only(
     """ScyllaDB cluster with server-side TLS only (no client cert required)."""
     cluster = create_scylla_cluster(
         name="tls_server_only",
-        scylla_version=SCYLLA_VERSION,
         nodes=1,
         ipprefix="127.0.2.",
         config={
