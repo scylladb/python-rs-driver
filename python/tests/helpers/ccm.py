@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 CCM_DIR = Path(__file__).resolve().parent.parent / "ccm"
+SCYLLA_VERSION = "release:2026.2.5"
 
 
 class _CCMNode(Protocol):
@@ -55,7 +56,6 @@ def wait_for_socket(host: str, port: int, timeout: float = 60.0) -> None:
 def create_scylla_cluster(
     name: str,
     *,
-    scylla_version: str,
     nodes: int = 1,
     config: dict[str, Any] | None = None,
     ipprefix: str = "127.0.0.",
@@ -76,7 +76,7 @@ def create_scylla_cluster(
 
     cluster = cast(
         _CCMCluster,
-        ScyllaCluster(str(CCM_DIR), name, cassandra_version=scylla_version),
+        ScyllaCluster(str(CCM_DIR), name, cassandra_version=SCYLLA_VERSION),
     )
 
     merged_config: dict[str, Any] = {

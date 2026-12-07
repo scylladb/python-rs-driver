@@ -85,10 +85,12 @@ async def test_contact_points_invalid_types(item: Any):
 def ccm_contact_points() -> Generator[list[tuple[str, int]], Any, None]:
     cluster = create_scylla_cluster(
         name="auth_cluster",
-        scylla_version="release:6.2.2",
         nodes=1,
         config={
             "authenticator": "PasswordAuthenticator",
+            # New Scylla versions do not create the default superuser. This is the SHA-512 crypt hash of "cassandra".
+            "auth_superuser_name": "cassandra",
+            "auth_superuser_salted_password": "$6$scyllatestsalt$fBBonVJYjGlQcMCe7qoq2ZqJllIxigWEwSRADpM/L0rPYeUIVKHuYmj7RIwoPBqkMI9D0/gYAbXnAvTzZC9qL.",
         },
     )
 
