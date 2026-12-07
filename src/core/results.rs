@@ -282,7 +282,7 @@ enum PagerState {
     Unpaged,
     Paged {
         paging_response: PagingStateResponse,
-        prepared: Arc<BoundStatement>,
+        statement: Arc<BoundStatement>,
     },
 }
 
@@ -298,7 +298,7 @@ impl Pager {
     pub(crate) fn paged(
         paging_response: PagingStateResponse,
         session: Arc<Session>,
-        prepared: Arc<BoundStatement>,
+        statement: Arc<BoundStatement>,
         traces: TraceLog,
     ) -> Self {
         Self {
@@ -306,7 +306,7 @@ impl Pager {
             traces,
             state: PagerState::Paged {
                 paging_response,
-                prepared,
+                statement,
             },
         }
     }
@@ -355,7 +355,7 @@ impl Pager {
     ) -> Option<Result<QueryResult, DriverExecuteError>> {
         let PagerState::Paged {
             paging_response,
-            prepared,
+            statement,
         } = &mut self.state
         else {
             return None;
@@ -366,7 +366,13 @@ impl Pager {
             PagingStateResponse::NoMorePages => return None,
         };
 
-        let result = fetch_page(Arc::clone(&self.session), state, Arc::clone(prepared), mode).await;
+        let result = fetch_page(
+            Arc::clone(&self.session),
+            state,
+            Arc::clone(statement),
+            mode,
+        )
+        .await;
 
         let (query_result, new_paging_response) = match result {
             Ok(v) => v,
