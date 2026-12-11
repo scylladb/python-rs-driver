@@ -90,8 +90,10 @@ class LegacySession:
 
     def shutdown(self) -> None:
         """
-        Mark the session shut down: ``execute``, ``execute_async`` and ``prepare``
-        then raise.
+        Shut the session down, and block until all its connections are closed.
+
+        After this call, new requests fail with `SessionClosed`.
+        The requests in flight complete before the connections close.
         """
 
     def __enter__(self) -> Self: ...

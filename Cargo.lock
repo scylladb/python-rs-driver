@@ -69,12 +69,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
-name = "byteorder"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
-
-[[package]]
 name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -801,8 +795,7 @@ dependencies = [
 [[package]]
 name = "scylla"
 version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f26fa42ed36f44d8d252f309d7d225dae850dcf10dfe6f8aabb92b62353ee53"
+source = "git+https://github.com/scylladb/scylla-rust-driver?rev=090fc4c544fedad49cf7d607df48f85b452b9fde#090fc4c544fedad49cf7d607df48f85b452b9fde"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -824,6 +817,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-openssl",
+ "tokio-util",
  "tracing",
  "uuid",
 ]
@@ -831,10 +825,8 @@ dependencies = [
 [[package]]
 name = "scylla-cql"
 version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c9fe89bdc46bc77d106e101ba5df20452e823932ffc9dbc4e3e17f2c9d9bfa3"
+source = "git+https://github.com/scylladb/scylla-rust-driver?rev=090fc4c544fedad49cf7d607df48f85b452b9fde#090fc4c544fedad49cf7d607df48f85b452b9fde"
 dependencies = [
- "byteorder",
  "bytes",
  "itertools",
  "lz4_flex",
@@ -850,14 +842,11 @@ dependencies = [
 [[package]]
 name = "scylla-cql-core"
 version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8afdf0197a0fb28c61a6ffc903af31aaa1921d18c6b67713f6ff5a2e71e0f139"
+source = "git+https://github.com/scylladb/scylla-rust-driver?rev=090fc4c544fedad49cf7d607df48f85b452b9fde#090fc4c544fedad49cf7d607df48f85b452b9fde"
 dependencies = [
  "bigdecimal",
- "byteorder",
  "bytes",
  "chrono",
- "itertools",
  "num-bigint",
  "scylla-macros",
  "thiserror",
@@ -867,8 +856,7 @@ dependencies = [
 [[package]]
 name = "scylla-macros"
 version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7397ad0a6351607c6aa3af0c9deec0f5c6aa805614a5f308ee3f0dbfbaa2e522"
+source = "git+https://github.com/scylladb/scylla-rust-driver?rev=090fc4c544fedad49cf7d607df48f85b452b9fde#090fc4c544fedad49cf7d607df48f85b452b9fde"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -1088,6 +1076,20 @@ checksum = "59df6849caa43bb7567f9a36f863c447d95a11d5903c9cc334ba32576a27eadd"
 dependencies = [
  "openssl",
  "openssl-sys",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-util"
+version = "0.7.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
+dependencies = [
+ "bytes",
+ "futures-core",
+ "futures-sink",
+ "futures-util",
+ "pin-project-lite",
  "tokio",
 ]
 

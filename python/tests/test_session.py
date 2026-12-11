@@ -1,34 +1,19 @@
 import uuid
+from datetime import timedelta
 
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import connect, keyspace_session, session_builder
 from helpers.system_clients import own_client_options
+from scylla.errors import SessionClosed
 from scylla.session import Session
-
-
-async def set_up() -> Session:
-    session = await connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-
-    await session.use_keyspace("testks")
-
-    return session
 
 
 @pytest_asyncio.fixture(scope="module")
 async def session():
-    session = await set_up()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks")
+    async with keyspace_session("testks") as session:
+        yield session
 
 
 @pytest.mark.asyncio
@@ -53,7 +38,7 @@ async def test_await_schema_agreement_returns_schema_version(session: Session):
 async def test_refresh_metadata_replaces_cluster_state(session: Session):
     before = session.cluster_state
 
-    await session.refresh_metadata()
+    assert await session.refresh_metadata() is None
 
     after = session.cluster_state
     assert after is not before
@@ -74,6 +59,82 @@ async def test_session_id_identifies_the_connections_of_the_session(session: Ses
 
     # The server shows the session id as SESSION_ID in system.clients.
     assert await own_client_options(session), "system.clients has no row with the session id"
+
+
+LOCAL_QUERY = "SELECT key FROM system.local WHERE key = 'local'"
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_rejects_new_requests():
+    session = await connect()
+
+    assert await session.close() is True
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_can_be_called_more_than_once():
+    session = await connect()
+
+    assert await session.close() is True
+    assert await session.close(timeout=timedelta(seconds=1)) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_terminate_rejects_new_requests():
+    session = await connect()
+
+    assert await session.terminate() is None
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_after_terminate_completes():
+    session = await connect()
+
+    await session.terminate()
+
+    assert await session.close() is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_async_with_closes_the_session():
+    async with await connect() as session:
+        await session.execute(LOCAL_QUERY)
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_async_with_propagates_an_exception():
+    session = await connect()
+
+    with pytest.raises(ZeroDivisionError):
+        async with session:
+            _ = 1 / 0
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.requires_db
+def test_with_closes_the_session():
+    with session_builder().connect().result() as session:
+        session.execute(LOCAL_QUERY).result()
+
+    with pytest.raises(SessionClosed):
+        session.execute(LOCAL_QUERY).result()
 
 
 # Scylla warns about a replication factor below

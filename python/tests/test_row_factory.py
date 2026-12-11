@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import CONTACT_POINTS, session_builder
+from helpers.session import CONTACT_POINTS, keyspace_session
 from scylla.errors import RowFactoryError, RowIterationError
 from scylla.results import (
     ClassRowFactory,
@@ -23,35 +23,19 @@ from scylla.statement import Batch, Statement
 KEYSPACE = "row_factory_ks"
 
 
-async def set_up(builder: SessionBuilder) -> Session:
-    session = await builder.connect()
-
-    await ddl(
-        session,
-        f"""
-            CREATE KEYSPACE IF NOT EXISTS {KEYSPACE}
-            WITH replication = {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}
-            AND tablets = {{'enabled': false}};
-        """,
-    )
-
-    await session.use_keyspace(KEYSPACE)
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
     """A session that names no default factory, so requests reach the built-in one."""
-    session = await set_up(SessionBuilder().contact_points(CONTACT_POINTS))
-    yield session
-    await ddl(session, f"DROP KEYSPACE {KEYSPACE}")
+    builder = SessionBuilder().contact_points(CONTACT_POINTS)
+    async with keyspace_session(KEYSPACE, builder, tablets=False) as session:
+        yield session
 
 
 @pytest_asyncio.fixture(scope="module")
-async def dict_session() -> Session:
+async def dict_session() -> AsyncGenerator[Session, None]:
     """A session whose default execution profile asks for `dict` rows."""
-    return await set_up(session_builder())
+    async with keyspace_session(KEYSPACE, tablets=False) as session:
+        yield session
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]

@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -31,6 +33,19 @@ impl UnsetType {
                 Py::new(py, UnsetType).expect("Failed to create UnsetType instance")
             })
             .clone_ref(py)
+    }
+}
+
+/// The output of a future that resolves to `None`. Rust `()` converts to an empty tuple instead.
+pub(crate) struct NoneValue;
+
+impl<'py> IntoPyObject<'py> for NoneValue {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = Infallible;
+
+    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
+        Ok(py.None().into_bound(py))
     }
 }
 

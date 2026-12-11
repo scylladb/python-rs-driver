@@ -31,7 +31,8 @@ CLEANUP_MARGIN = 5.0
 @pytest.fixture(scope="module")
 def session() -> Iterator[Session]:
     """A session outliving the loop it was created on."""
-    yield asyncio.run(connect())
+    with asyncio.run(connect()) as session:
+        yield session
 
 
 async def _burst(session: Session, count: int = BURST) -> list[RequestResult]:

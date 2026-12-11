@@ -4,6 +4,10 @@ Every test that talks to a cluster goes through here, so the connection
 details and the row factory the assertions expect live in one place.
 """
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from helpers.ddl import ddl
 from scylla.results import DictRowFactory
 from scylla.session import ExecutionProfile, Session, SessionBuilder
 
@@ -27,3 +31,33 @@ def session_builder() -> SessionBuilder:
 async def connect() -> Session:
     """Connects to the test cluster with the suite's default configuration."""
     return await session_builder().connect()
+
+
+@asynccontextmanager
+async def keyspace_session(
+    keyspace: str,
+    builder: SessionBuilder | None = None,
+    *,
+    tablets: bool = True,
+) -> AsyncGenerator[Session, None]:
+    """A session that uses a new keyspace. On exit, drops the keyspace and closes the session.
+
+    `builder` defaults to `session_builder()`.
+    """
+    session = await (builder or session_builder()).connect()
+    async with session:
+        tablets_option = "" if tablets else " AND tablets = {'enabled': false}"
+        await ddl(
+            session,
+            f"""
+                CREATE KEYSPACE IF NOT EXISTS {keyspace}
+                WITH replication = {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}
+                {tablets_option};
+            """,
+        )
+        try:
+            await session.use_keyspace(keyspace)
+
+            yield session
+        finally:
+            await ddl(session, f"DROP KEYSPACE IF EXISTS {keyspace}")

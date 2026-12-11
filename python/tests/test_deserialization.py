@@ -10,35 +10,17 @@ from typing import Any, cast
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import keyspace_session
 from scylla.cql_types import CqlColumnType, CqlDate, CqlDuration, CqlEmpty, CqlTextType, CqlTime, CqlTimestamp, CqlValue
 from scylla.errors import RowIterationError
 from scylla.results import ColumnSpec, RowBuilder, RowFactory
 from scylla.session import Session
 
 
-async def set_up() -> Session:
-    session = await connect()
-
-    # 2. Create keyspace & table
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-
-    await session.use_keyspace("testks")
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session():
-    session = await set_up()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks")
+    async with keyspace_session("testks") as session:
+        yield session
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]

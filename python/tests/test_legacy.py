@@ -10,7 +10,7 @@ import pytest
 from helpers.ddl import SchemaQueriesLBP, SchemaQueriesRetryPolicy
 from helpers.session import CONTACT_POINTS, session_builder
 from scylla.cql_types import CqlColumnType
-from scylla.errors import ExecutionError, ScyllaError
+from scylla.errors import ExecutionError, ScyllaError, SessionClosed
 from scylla.legacy import LegacySession, QueryExhausted, ResponseFuture, ResultSet
 from scylla.results import (
     ColumnSpec,
@@ -85,16 +85,16 @@ def connect(keyspace: str, *, tablets: bool) -> LegacySession:
 
 @pytest.fixture(scope="module")
 def session() -> Generator[LegacySession, None, None]:
-    session = connect(KEYSPACE, tablets=True)
-    yield session
-    ddl(session, f"DROP KEYSPACE {KEYSPACE}")
+    with connect(KEYSPACE, tablets=True) as session:
+        yield session
+        ddl(session, f"DROP KEYSPACE {KEYSPACE}")
 
 
 @pytest.fixture(scope="module")
 def session_without_tablets() -> Generator[LegacySession, None, None]:
-    session = connect(KEYSPACE_WITHOUT_TABLETS, tablets=False)
-    yield session
-    ddl(session, f"DROP KEYSPACE {KEYSPACE_WITHOUT_TABLETS}")
+    with connect(KEYSPACE_WITHOUT_TABLETS, tablets=False) as session:
+        yield session
+        ddl(session, f"DROP KEYSPACE {KEYSPACE_WITHOUT_TABLETS}")
 
 
 def connect_without_profile(keyspace: str) -> LegacySession:
@@ -565,13 +565,13 @@ def test_shutdown_refuses_later_requests() -> None:
     session.shutdown()
     assert session.is_shutdown
 
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
         session.execute("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
-        session.execute_async("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
+        session.execute_async("SELECT release_version FROM system.local").result()
+    with pytest.raises(SessionClosed):
         session.prepare("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
         session.set_keyspace("system")
 
 

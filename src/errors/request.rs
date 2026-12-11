@@ -23,9 +23,9 @@ use crate::errors::{
     PartitionKeyExtractionFailed, PreparedStatementIdsMismatch, RateLimitReached, ReadFailure,
     ReadTimeout, RepreparedIdChanged, RepreparedIdMissingInBatch, RequestSerializationError,
     RequiredHostAbsent, ResponseParseError, SchemaAgreementTimeout, ServerConfigError, ServerError,
-    ServerProtocolError, SessionConfigError, TooManyStatementsInBatch, TraceUnavailable,
-    TruncateError, Unauthorized, Unavailable, UnexpectedResponse, UnknownDatabaseError, Unprepared,
-    ValuesTooLongForKey, WriteFailure, WriteTimeout, with_attrs,
+    ServerProtocolError, SessionClosed, SessionConfigError, TooManyStatementsInBatch,
+    TraceUnavailable, TruncateError, Unauthorized, Unavailable, UnexpectedResponse,
+    UnknownDatabaseError, Unprepared, ValuesTooLongForKey, WriteFailure, WriteTimeout, with_attrs,
 };
 use crate::serialize::error::serialization_error_to_pyerr;
 
@@ -50,6 +50,7 @@ pub(crate) fn execution_error_to_pyerr(
             schema_agreement_error_to_pyerr(py, e, message)
         }
         RustExecutionError::MetadataError(e) => metadata_error_to_pyerr(py, e, message),
+        RustExecutionError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -92,6 +93,7 @@ pub(crate) fn tracing_error_to_pyerr(
             py_err!(ResponseParseError, message)
         }
         RustTracingError::EmptyResults => py_err!(TraceUnavailable, message),
+        RustTracingError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -111,6 +113,7 @@ pub(crate) fn metadata_error_to_pyerr(
         | RustMetadataError::Udts(_)
         | RustMetadataError::Tables(_)
         | RustMetadataError::ClientRoutes(_) => py_err!(InvalidClusterMetadata, message),
+        RustMetadataError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -171,6 +174,7 @@ pub(crate) fn schema_agreement_error_to_pyerr(
         RustSchemaAgreementError::RequiredHostAbsent(host_id) => {
             py_err!(py, RequiredHostAbsent, message; host_id)
         }
+        RustSchemaAgreementError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -189,6 +193,7 @@ pub(crate) fn prepare_error_to_pyerr(
         RustPrepareError::PreparedStatementIdsMismatch => {
             py_err!(PreparedStatementIdsMismatch, message)
         }
+        RustPrepareError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -209,6 +214,7 @@ pub(crate) fn use_keyspace_error_to_pyerr(
         RustUseKeyspaceError::RequestTimeout(timeout) => {
             py_err!(py, OperationTimedOut, message; timeout)
         }
+        RustUseKeyspaceError::SessionShutDown(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
@@ -236,6 +242,7 @@ fn connection_pool_error_to_pyerr(err: &RustConnectionPoolError, message: String
         RustConnectionPoolError::NodeDisabledByHostFilter => {
             py_err!(NodeDisabledByHostFilter, message)
         }
+        RustConnectionPoolError::Closed(_) => py_err!(SessionClosed, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
