@@ -1,11 +1,14 @@
 //! Maps why a connection pool is broken, i.e. why the last connection to the node failed.
 
+use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
-use scylla::errors::{ConnectionError, ConnectionSetupRequestErrorKind, CqlRequestKind, DbError};
+use scylla::errors::{
+    ConnectionError, ConnectionSetupRequestErrorKind, CqlRequestKind, DbError, TranslationError,
+};
 
 use crate::errors::{
     AddressTranslationFailed, ConnectTimeout, ConnectionAuthenticationFailed, ConnectionPoolBroken,
-    ConnectionSetupFailed,
+    ConnectionSetupFailed, with_cause,
 };
 
 /// Maps `last_connection_error` of a broken pool.
@@ -17,15 +20,43 @@ pub(crate) fn pool_broken_to_pyerr(
 ) -> PyErr {
     match err {
         ConnectionError::ConnectTimeout => py_err!(ConnectTimeout, message),
-        ConnectionError::TranslationError(_) => py_err!(AddressTranslationFailed, message),
+        ConnectionError::TranslationError(e) => translation_error_to_pyerr(py, e, message),
         ConnectionError::ConnectionSetupRequestError(e) => {
             setup_request_error_to_pyerr(py, e.request_kind, &e.error, message)
         }
+        ConnectionError::IoError(e) => {
+            with_cause(py_err!(ConnectionPoolBroken, message), io_error_to_pyerr(e))
+        }
         ConnectionError::BrokenConnection(_)
-        | ConnectionError::IoError(_)
         | ConnectionError::NoSourcePortForShard(_)
         | ConnectionError::UseKeyspaceError(_) => py_err!(ConnectionPoolBroken, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
+    }
+}
+
+/// The `OSError` subclass for the error, e.g. `ConnectionRefusedError`, with `errno` when the OS gave one.
+fn io_error_to_pyerr(err: &std::io::Error) -> PyErr {
+    match err.raw_os_error() {
+        // OSError(errno, strerror) picks the subclass from errno.
+        Some(errno) => PyOSError::new_err((errno, err.to_string())),
+        None => PyErr::from(std::io::Error::new(err.kind(), err.to_string())),
+    }
+}
+
+/// Keeps the exception raised by a Python `AddressTranslator`, or the I/O error, as the cause.
+fn translation_error_to_pyerr(py: Python<'_>, err: &TranslationError, message: String) -> PyErr {
+    let exc = py_err!(AddressTranslationFailed, message);
+    let cause = match err {
+        TranslationError::Custom(custom) => custom
+            .downcast_ref::<PyErr>()
+            .map(|cause| cause.clone_ref(py)),
+        TranslationError::IoError(e) => Some(io_error_to_pyerr(e)),
+        _ => None,
+    };
+
+    match cause {
+        Some(cause) => with_cause(exc, cause),
+        None => exc,
     }
 }
 
