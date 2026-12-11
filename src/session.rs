@@ -21,6 +21,7 @@ use crate::policies::load_balancing::PyTargetPolicy;
 use crate::results::PyPagingState;
 use crate::serialize::value_list::PyValueList;
 use crate::statement::PyPreparedStatement;
+use crate::types::NoneValue;
 
 /// Python-facing asynchronous session.
 ///
@@ -52,7 +53,7 @@ impl PySession {
         py: Python<'_>,
         keyspace: String,
         case_sensitive: bool,
-    ) -> PyResult<DriverFuture<(), DriverUseKeyspaceError>> {
+    ) -> PyResult<DriverFuture<NoneValue, DriverUseKeyspaceError>> {
         let request = self.core.clone().use_keyspace(keyspace, case_sensitive);
         DriverFuture::spawn_on_tokio(py, boxed_py_future(request))
     }
@@ -156,7 +157,7 @@ impl PySession {
     fn refresh_metadata(
         &self,
         py: Python<'_>,
-    ) -> PyResult<DriverFuture<(), DriverMetadataRefreshError>> {
+    ) -> PyResult<DriverFuture<NoneValue, DriverMetadataRefreshError>> {
         DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().refresh_metadata()))
     }
 

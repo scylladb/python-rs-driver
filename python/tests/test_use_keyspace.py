@@ -18,7 +18,7 @@ async def test_use_keyspace():
         )
         await ddl(session, f"CREATE TABLE IF NOT EXISTS {ks}.test_table (id int PRIMARY KEY)")
 
-        await session.use_keyspace(ks)
+        assert await session.use_keyspace(ks) is None
         await session.execute("INSERT INTO test_table (id) VALUES (1)")
     finally:
         await ddl(session, f"DROP KEYSPACE IF EXISTS {ks}")
