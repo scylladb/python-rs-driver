@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from scylla.cluster import ClusterState, Node
@@ -266,6 +267,26 @@ class Session:
             If the driver could not get a connection to a node.
         RequestFailedError
             If a schema version request failed or the driver could not read its response.
+        """
+
+    def close(self, timeout: timedelta | float | None = None) -> DriverFuture[bool]:
+        """
+        Close the session gracefully.
+
+        The steps are:
+
+        1. The session rejects new requests. They raise `SessionClosed`.
+        2. The session waits until the requests in flight complete.
+        3. The session closes all its connections.
+
+        When the future resolves, all connections of the session are closed.
+        You cannot open the session again. You can call this method more than once.
+
+        If you cancel the future, the session continues to reject new requests,
+        but some connections can stay open. To close them, call `close` again.
+
+        When `timeout` expires, the requests still in flight fail, and the future
+        resolves to `False`.
         """
 
     def refresh_metadata(self) -> DriverFuture[None]:

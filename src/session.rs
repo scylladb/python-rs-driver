@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
@@ -22,6 +23,7 @@ use crate::results::PyPagingState;
 use crate::serialize::value_list::PyValueList;
 use crate::statement::PyPreparedStatement;
 use crate::types::NoneValue;
+use crate::utils::PyDuration;
 
 /// Python-facing asynchronous session.
 ///
@@ -159,6 +161,16 @@ impl PySession {
         py: Python<'_>,
     ) -> PyResult<DriverFuture<NoneValue, DriverMetadataRefreshError>> {
         DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().refresh_metadata()))
+    }
+
+    #[pyo3(signature = (timeout=None))]
+    fn close(
+        &self,
+        py: Python<'_>,
+        timeout: Option<PyDuration>,
+    ) -> PyResult<DriverFuture<bool, Infallible>> {
+        let timeout = timeout.map(|PyDuration(timeout)| timeout);
+        DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().close(timeout)))
     }
 
     #[getter]
