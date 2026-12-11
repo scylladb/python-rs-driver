@@ -1,11 +1,13 @@
 use crate::adapters::Adapters;
 use crate::adapters::resolved::ResolvedAdapters;
+use crate::core::results::columns;
 use crate::deserialize::error::{DriverDeserializationError, DriverRowIterationError};
 use crate::deserialize::row_factory::{PyRowFactory, RowBuilder};
 use crate::deserialize::value::{PyDeserializeValue, PyDeserializedValue};
 use pyo3::{Py, PyAny, PyResult, Python};
 use scylla::deserialize::FrameSlice;
 use scylla::deserialize::row::ColumnIterator;
+use scylla::frame::response::result::ColumnSpec;
 use scylla::response::query_result::QueryResult;
 use scylla_cql_core::deserialize::result::RawRowIterator;
 use stable_deref_trait::StableDeref;
@@ -30,13 +32,27 @@ impl RowReader {
     }
 }
 
+/// The row builder and the read adapters, resolved against the columns of a page.
+pub(crate) struct ResolvedRows {
+    builder: RowBuilder,
+    adapters: ResolvedAdapters,
+}
+
+impl ResolvedRows {
+    fn resolve(py: Python<'_>, specs: &[ColumnSpec<'_>], reader: &RowReader) -> PyResult<Self> {
+        Ok(Self {
+            builder: RowBuilder::resolve(py, &reader.factory, specs)?,
+            adapters: ResolvedAdapters::resolve(py, specs, &reader.adapters),
+        })
+    }
+}
+
 /// A page together with the row builder and the read adapters resolved against its columns.
 #[derive(Clone)]
 pub(crate) enum ResolvedPage {
     Rows {
         query_result: Arc<QueryResult>,
-        builder: RowBuilder,
-        adapters: ResolvedAdapters,
+        resolved: Arc<ResolvedRows>,
     },
     NonRows(Arc<QueryResult>),
 }
@@ -47,17 +63,14 @@ impl ResolvedPage {
         query_result: Arc<QueryResult>,
         reader: &RowReader,
     ) -> PyResult<Self> {
-        let Some(rows) = query_result.deserialized_metadata_and_rows() else {
+        let Some(specs) = columns(&query_result) else {
             return Ok(Self::NonRows(query_result));
         };
-        let specs = rows.metadata().col_specs();
-        let builder = RowBuilder::resolve(py, &reader.factory, specs)?;
-        let adapters = ResolvedAdapters::resolve(py, specs, &reader.adapters);
+        let resolved = Arc::new(ResolvedRows::resolve(py, specs, reader)?);
 
         Ok(Self::Rows {
             query_result,
-            builder,
-            adapters,
+            resolved,
         })
     }
 
@@ -74,8 +87,7 @@ impl ResolvedPage {
 pub(crate) enum RowsIteratorKind {
     Rows {
         rows: PageRowIterator,
-        builder: RowBuilder,
-        adapters: ResolvedAdapters,
+        resolved: Arc<ResolvedRows>,
     },
     NonRows,
 }
@@ -85,12 +97,10 @@ impl RowsIteratorKind {
         match page {
             ResolvedPage::Rows {
                 query_result,
-                builder,
-                adapters,
+                resolved,
             } => RowsIteratorKind::Rows {
                 rows: PageRowIterator::new(query_result),
-                builder,
-                adapters,
+                resolved,
             },
             ResolvedPage::NonRows(_) => RowsIteratorKind::NonRows,
         }
@@ -111,16 +121,11 @@ impl RowsIteratorKind {
         &mut self,
         py: Python<'_>,
     ) -> Option<Result<Py<PyAny>, DriverRowIterationError>> {
-        let RowsIteratorKind::Rows {
-            rows,
-            builder,
-            adapters,
-        } = self
-        else {
+        let RowsIteratorKind::Rows { rows, resolved } = self else {
             return None;
         };
 
-        rows.next_row(py, builder, adapters)
+        rows.next_row(py, &resolved.builder, &resolved.adapters)
     }
 }
 
