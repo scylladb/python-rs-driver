@@ -4,33 +4,16 @@ from datetime import timedelta
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect, session_builder
+from helpers.session import connect, keyspace_session, session_builder
 from helpers.system_clients import own_client_options
 from scylla.errors import SessionClosed
 from scylla.session import Session
 
 
-async def set_up() -> Session:
-    session = await connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-
-    await session.use_keyspace("testks")
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session():
-    session = await set_up()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks")
+    async with keyspace_session("testks") as session:
+        yield session
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import keyspace_session
 from pytest import LogCaptureFixture
 from scylla.cluster import ClusterState, Node
 from scylla.errors import ExecutionError
@@ -16,24 +16,10 @@ from scylla.session import Session
 from scylla.statement import Consistency, SerialConsistency, Statement
 
 
-async def set_up() -> Session:
-    session = await connect()
-    await ddl(
-        session,
-        """
-        CREATE KEYSPACE IF NOT EXISTS test_lb_ks
-        WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-    """,
-    )
-    await session.use_keyspace("test_lb_ks")
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    s = await set_up()
-    yield s
-    await ddl(s, "DROP KEYSPACE test_lb_ks")
+    async with keyspace_session("test_lb_ks") as s:
+        yield s
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]

@@ -10,6 +10,7 @@ from helpers.ccm import (  # pyright: ignore[reportMissingTypeStubs]
     stop_and_remove_cluster,
 )
 from helpers.ddl import ddl
+from helpers.session import keyspace_session
 from scylla.errors import WrongNumberOfValues
 from scylla.session import Session, SessionBuilder
 
@@ -37,19 +38,10 @@ def duplicate_names_contact_points() -> Generator[list[tuple[str, int]], Any, No
 async def duplicate_names_session(
     duplicate_names_contact_points: list[tuple[str, int]],
 ) -> AsyncGenerator[Session, None]:
-    session = await SessionBuilder().contact_points(duplicate_names_contact_points).connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-    await session.use_keyspace("testks")
-    await ddl(session, "CREATE TABLE IF NOT EXISTS duplicate_names (id int PRIMARY KEY, col int);")
-
-    yield session
+    builder = SessionBuilder().contact_points(duplicate_names_contact_points)
+    async with keyspace_session("testks", builder) as session:
+        await ddl(session, "CREATE TABLE IF NOT EXISTS duplicate_names (id int PRIMARY KEY, col int);")
+        yield session
 
 
 @pytest.mark.asyncio

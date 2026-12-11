@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import keyspace_session
 from scylla.errors import BatchError, CqlSyntaxError
 from scylla.policies.retry import DefaultRetryPolicy
 from scylla.results import TupleRowFactory
@@ -12,27 +12,10 @@ from scylla.session import ExecutionProfile, Session
 from scylla.statement import UNSET, Batch, BatchType, Consistency, SerialConsistency, Statement
 
 
-async def set_up() -> Session:
-    session = await connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-
-    await session.use_keyspace("testks")
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session():
-    session = await set_up()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks")
+    async with keyspace_session("testks") as session:
+        yield session
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]
@@ -53,28 +36,10 @@ async def table_factory(session: Session) -> AsyncGenerator[TableFactory, None]:
         await ddl(session, f"DROP TABLE IF EXISTS {table};")
 
 
-async def set_up_without_tablets() -> Session:
-    session = await connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks_without_tablets
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}
-            AND tablets = {'enabled': false};
-        """,
-    )
-
-    await session.use_keyspace("testks_without_tablets")
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session_without_tablets():
-    session = await set_up_without_tablets()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks_without_tablets")
+    async with keyspace_session("testks_without_tablets", tablets=False) as session:
+        yield session
 
 
 @pytest_asyncio.fixture
