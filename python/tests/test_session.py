@@ -53,7 +53,7 @@ async def test_await_schema_agreement_returns_schema_version(session: Session):
 async def test_refresh_metadata_replaces_cluster_state(session: Session):
     before = session.cluster_state
 
-    await session.refresh_metadata()
+    assert await session.refresh_metadata() is None
 
     after = session.cluster_state
     assert after is not before

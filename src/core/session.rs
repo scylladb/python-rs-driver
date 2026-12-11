@@ -31,6 +31,7 @@ use crate::serialize::value_list::{BoundBatchValues, BoundValues, BoundValuesRef
 use crate::statement::{
     PyPreparedStatement, PyStatement, PyStatementSettings, StatementClass, StatementOptions,
 };
+use crate::types::NoneValue;
 use crate::{RUNTIME, TaskExecutionMode};
 
 /// Helper performing the core logic of executing queries.
@@ -83,10 +84,11 @@ impl SessionCore {
         self,
         keyspace: String,
         case_sensitive: bool,
-    ) -> Result<(), DriverUseKeyspaceError> {
+    ) -> Result<NoneValue, DriverUseKeyspaceError> {
         self.inner
             .use_keyspace(keyspace, case_sensitive)
             .await
+            .map(|()| NoneValue)
             .map_err(DriverUseKeyspaceError::from)
     }
 
@@ -227,10 +229,11 @@ impl SessionCore {
             .map_err(DriverSchemaAgreementError::rust_driver_schema_agreement_error)
     }
 
-    pub(crate) async fn refresh_metadata(self) -> Result<(), DriverMetadataRefreshError> {
+    pub(crate) async fn refresh_metadata(self) -> Result<NoneValue, DriverMetadataRefreshError> {
         self.inner
             .refresh_metadata()
             .await
+            .map(|()| NoneValue)
             .map_err(DriverMetadataRefreshError::rust_driver_metadata_error)
     }
 
