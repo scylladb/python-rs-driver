@@ -22,6 +22,7 @@ scylla = { version = "=1.10.0", features = ["chrono-04", "bigdecimal-04", "num-b
 scylla-cql-core = { version = "=1.10.0", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs"] }
 
 yoke = "0.8.1"
+hashbrown = "0.17"
 stable_deref_trait = "1.2"
 thiserror = "2.0.6"
 uuid = { version = "1.11.0", features = ["v4"] }
