@@ -1,6 +1,6 @@
 import uuid
 from datetime import timedelta
-from typing import Any
+from typing import Any, Self
 
 from scylla.cluster import ClusterState, Node
 from scylla.future import DriverFuture
@@ -12,7 +12,22 @@ from scylla.tracing import QueryTrace
 class Session:
     """
     Represents a CQL session, which can be used to communicate with the database.
+
+    Use the session as a context manager to close it when the block exits.
+
+    Examples
+    --------
+    >>> async with await SessionBuilder().contact_points(nodes).connect() as session:
+    ...     await session.execute("SELECT * FROM ks.tab")
     """
+
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(self, *args: object) -> None:
+        """Await :meth:`close`. An exception raised in the ``async with`` block propagates."""
+
+    def __enter__(self) -> Self: ...
+    def __exit__(self, *args: object) -> None:
+        """Block until :meth:`close` completes. An exception raised in the ``with`` block propagates."""
 
     @property
     def cluster_state(self) -> ClusterState:
