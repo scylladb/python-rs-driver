@@ -10,6 +10,7 @@ use scylla::errors::{
     ConnectionSetupRequestErrorKind, CqlRequestKind, DbError, TranslationError,
 };
 
+use crate::errors::request::db_error_to_pyerr;
 use crate::errors::{
     AddressTranslationFailed, BrokenConnectionInFlight, BrokenConnectionInPool, ConnectTimeout,
     ConnectionAuthenticationFailed, ConnectionPoolBroken, ConnectionSetupFailed, ToPyAttr,
@@ -137,6 +138,36 @@ fn broken_connection_kind(err: &BrokenConnectionError) -> Option<PyBrokenConnect
         .map(PyBrokenConnectionKind::from)
 }
 
+/// Why a connection setup request failed; auth failures and dead connections have their own classes.
+#[pyclass(
+    module = "scylla.errors",
+    name = "ConnectionSetupErrorKind",
+    frozen,
+    from_py_object,
+    eq,
+    eq_int
+)]
+#[derive(Debug, Copy, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum PyConnectionSetupErrorKind {
+    RequestEncodingFailed,
+    BodyExtensionsParseFailed,
+    ConnectionBusy,
+    DatabaseError,
+    UnexpectedResponse,
+    SupportedResponseParseFailed,
+    AuthenticateResponseParseFailed,
+    AuthSuccessResponseParseFailed,
+    AuthChallengeResponseParseFailed,
+    ErrorResponseParseFailed,
+}
+
+impl ToPyAttr for PyConnectionSetupErrorKind {
+    fn to_py_attr<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        (*self).into_bound_py_any(py)
+    }
+}
+
 /// A request the driver sends while opening a connection (STARTUP, AUTH_RESPONSE, ...) failed.
 #[deny(clippy::wildcard_enum_match_arm)]
 pub(crate) fn setup_request_error_to_pyerr(
@@ -145,29 +176,53 @@ pub(crate) fn setup_request_error_to_pyerr(
     err: &ConnectionSetupRequestErrorKind,
     message: String,
 ) -> PyErr {
-    match err {
-        ConnectionSetupRequestErrorKind::DbError(DbError::AuthenticationError, _)
-        | ConnectionSetupRequestErrorKind::MissingAuthentication
+    let kind = match err {
+        ConnectionSetupRequestErrorKind::MissingAuthentication
         | ConnectionSetupRequestErrorKind::StartAuthSessionError(_)
         | ConnectionSetupRequestErrorKind::AuthChallengeEvaluationError(_)
         | ConnectionSetupRequestErrorKind::AuthFinishError(_) => {
-            py_err!(py, ConnectionAuthenticationFailed, message; request_kind)
+            return py_err!(py, ConnectionAuthenticationFailed, message; request_kind);
         }
         ConnectionSetupRequestErrorKind::BrokenConnection(e) => {
-            broken_connection_in_pool_to_pyerr(py, e, message)
+            return broken_connection_in_pool_to_pyerr(py, e, message);
         }
-        ConnectionSetupRequestErrorKind::DbError(_, _)
-        | ConnectionSetupRequestErrorKind::CqlRequestSerialization(_)
-        | ConnectionSetupRequestErrorKind::BodyExtensionsParseError(_)
-        | ConnectionSetupRequestErrorKind::UnableToAllocStreamId
-        | ConnectionSetupRequestErrorKind::UnexpectedResponse(_)
-        | ConnectionSetupRequestErrorKind::CqlSupportedParseError(_)
-        | ConnectionSetupRequestErrorKind::CqlAuthenticateParseError(_)
-        | ConnectionSetupRequestErrorKind::CqlAuthSuccessParseError(_)
-        | ConnectionSetupRequestErrorKind::CqlAuthChallengeParseError(_)
-        | ConnectionSetupRequestErrorKind::CqlErrorParseError(_) => {
-            py_err!(py, ConnectionSetupFailed, message; request_kind)
+        ConnectionSetupRequestErrorKind::DbError(DbError::AuthenticationError, _) => {
+            return py_err!(py, ConnectionAuthenticationFailed, message; request_kind);
+        }
+        ConnectionSetupRequestErrorKind::DbError(error, reason) => {
+            let kind = PyConnectionSetupErrorKind::DatabaseError;
+            let exc = py_err!(py, ConnectionSetupFailed, message; request_kind, kind);
+            let cause_message = format!("{error}, Error message: {reason}");
+            return with_cause(exc, db_error_to_pyerr(py, error, reason, cause_message));
+        }
+        ConnectionSetupRequestErrorKind::CqlRequestSerialization(_) => {
+            PyConnectionSetupErrorKind::RequestEncodingFailed
+        }
+        ConnectionSetupRequestErrorKind::BodyExtensionsParseError(_) => {
+            PyConnectionSetupErrorKind::BodyExtensionsParseFailed
+        }
+        ConnectionSetupRequestErrorKind::UnableToAllocStreamId => {
+            PyConnectionSetupErrorKind::ConnectionBusy
+        }
+        ConnectionSetupRequestErrorKind::UnexpectedResponse(_) => {
+            PyConnectionSetupErrorKind::UnexpectedResponse
+        }
+        ConnectionSetupRequestErrorKind::CqlSupportedParseError(_) => {
+            PyConnectionSetupErrorKind::SupportedResponseParseFailed
+        }
+        ConnectionSetupRequestErrorKind::CqlAuthenticateParseError(_) => {
+            PyConnectionSetupErrorKind::AuthenticateResponseParseFailed
+        }
+        ConnectionSetupRequestErrorKind::CqlAuthSuccessParseError(_) => {
+            PyConnectionSetupErrorKind::AuthSuccessResponseParseFailed
+        }
+        ConnectionSetupRequestErrorKind::CqlAuthChallengeParseError(_) => {
+            PyConnectionSetupErrorKind::AuthChallengeResponseParseFailed
+        }
+        ConnectionSetupRequestErrorKind::CqlErrorParseError(_) => {
+            PyConnectionSetupErrorKind::ErrorResponseParseFailed
         }
         _ => unreachable!("clippy testifies that the match is exhaustive"),
-    }
+    };
+    py_err!(py, ConnectionSetupFailed, message; request_kind, kind)
 }
