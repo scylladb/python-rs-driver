@@ -328,8 +328,8 @@ class Session:
         ------
         MetadataError
             If a system table could not be read or returned invalid data.
-        ConnectionPoolError
-            If the driver could not get a connection to a node.
+        ConnectFailed
+            If the driver could not connect to a node.
         RequestFailedError
             If a metadata request failed.
         """

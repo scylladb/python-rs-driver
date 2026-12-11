@@ -269,8 +269,44 @@ class KeyspaceNameMismatch(UseKeyspaceError):
     expected: str
     received: str
 
+class ConnectFailed(ExecutionError):
+    """The driver could not open a connection to a node.
+
+    `SessionBuilder.connect()` raises it directly. When a request finds no open connection, it
+    raises `ConnectionPoolBroken` instead, with this error as `last_connection_error`.
+    """
+
+class ConnectTimeout(ConnectFailed, TimeoutError): ...
+class AddressTranslationFailed(ConnectFailed, AddressTranslationError): ...
+
+class ConnectionSetupFailed(ConnectFailed):
+    """A request failed while the driver opened a connection to a node.
+
+    To open a connection, the driver sends its own requests, for example `STARTUP`.
+    `request_kind` tells which one failed.
+    """
+
+    request_kind: CqlRequestKind
+
+class ConnectionAuthenticationFailed(ConnectFailed):
+    """Authentication failed while the driver opened a connection.
+
+    The node rejected the credentials, no authenticator is set, or the authenticator raised.
+    """
+
+    request_kind: CqlRequestKind
+
 class ConnectionPoolError(ExecutionError): ...
-class ConnectionPoolBroken(ConnectionPoolError): ...
+
+class ConnectionPoolBroken(ConnectionPoolError):
+    """All connections to the node are closed, and the driver has not opened a new one yet.
+
+    `last_connection_error` tells why. It is a `ConnectFailed` if the driver could not open a
+    connection, or a `BrokenConnection` if an open connection died.
+    """
+
+    last_connection_error: ConnectFailed | BrokenConnection
+
 class ConnectionPoolInitializing(ConnectionPoolError): ...
 class NodeDisabledByHostFilter(ConnectionPoolError): ...
 class RequestFailedError(ExecutionError): ...

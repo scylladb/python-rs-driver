@@ -8,6 +8,7 @@ mod macros;
 
 mod attrs;
 pub(crate) mod config;
+mod connection;
 pub(crate) mod execution;
 pub(crate) mod request;
 pub(crate) mod types;
@@ -121,6 +122,20 @@ create_exception_multi!(
     (UseKeyspaceError, PyValueError)
 );
 create_exception!(scylla.errors, KeyspaceNameMismatch, UseKeyspaceError);
+
+create_exception!(scylla.errors, ConnectFailed, ExecutionError);
+create_exception_multi!(
+    scylla.errors,
+    ConnectTimeout,
+    (ConnectFailed, PyTimeoutError)
+);
+create_exception_multi!(
+    scylla.errors,
+    AddressTranslationFailed,
+    (ConnectFailed, AddressTranslationError)
+);
+create_exception!(scylla.errors, ConnectionSetupFailed, ConnectFailed);
+create_exception!(scylla.errors, ConnectionAuthenticationFailed, ConnectFailed);
 
 create_exception!(scylla.errors, ConnectionPoolError, ExecutionError);
 create_exception!(scylla.errors, ConnectionPoolBroken, ConnectionPoolError);
@@ -304,6 +319,20 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
     module.add(
         "NodeDisabledByHostFilter",
         py.get_type::<NodeDisabledByHostFilter>(),
+    )?;
+    module.add("ConnectFailed", py.get_type::<ConnectFailed>())?;
+    module.add("ConnectTimeout", py.get_type::<ConnectTimeout>())?;
+    module.add(
+        "AddressTranslationFailed",
+        py.get_type::<AddressTranslationFailed>(),
+    )?;
+    module.add(
+        "ConnectionSetupFailed",
+        py.get_type::<ConnectionSetupFailed>(),
+    )?;
+    module.add(
+        "ConnectionAuthenticationFailed",
+        py.get_type::<ConnectionAuthenticationFailed>(),
     )?;
     module.add("PrepareError", py.get_type::<PrepareError>())?;
     module.add("AlreadyPrepared", py.get_type::<AlreadyPrepared>())?;

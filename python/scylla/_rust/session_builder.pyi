@@ -193,7 +193,7 @@ class SessionBuilder:
             If no known node is given, or no hostname resolves.
         SessionConfigError
             If the configuration is not valid.
-        ConnectionPoolError
+        ConnectFailed
             If the driver could not connect to a node.
         MetadataError
             If the driver could not read the cluster metadata.
