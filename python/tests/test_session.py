@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import connect, session_builder
 from helpers.system_clients import own_client_options
 from scylla.errors import SessionClosed
 from scylla.session import Session
@@ -120,6 +120,38 @@ async def test_close_after_terminate_completes():
     await session.terminate()
 
     assert await session.close() is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_async_with_closes_the_session():
+    async with await connect() as session:
+        await session.execute(LOCAL_QUERY)
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_async_with_propagates_an_exception():
+    session = await connect()
+
+    with pytest.raises(ZeroDivisionError):
+        async with session:
+            _ = 1 / 0
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.requires_db
+def test_with_closes_the_session():
+    with session_builder().connect().result() as session:
+        session.execute(LOCAL_QUERY).result()
+
+    with pytest.raises(SessionClosed):
+        session.execute(LOCAL_QUERY).result()
 
 
 # Scylla warns about a replication factor below

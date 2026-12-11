@@ -2,10 +2,12 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use scylla::client::session::Session;
 use scylla::response::PagingState;
 use uuid::Uuid;
 
+use crate::RUNTIME;
 use crate::adapters::Adapters;
 use crate::batch::PyBatch;
 use crate::cluster::state::PyClusterState;
@@ -175,6 +177,33 @@ impl PySession {
 
     fn terminate(&self, py: Python<'_>) -> PyResult<DriverFuture<NoneValue, Infallible>> {
         DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().terminate()))
+    }
+
+    fn __aenter__(slf: Py<Self>, py: Python<'_>) -> PyResult<DriverFuture<Py<Self>, Infallible>> {
+        DriverFuture::ready(py, Ok(slf))
+    }
+
+    /// Resolves to `None`, so that an exception raised in the block propagates.
+    #[pyo3(signature = (*_args))]
+    fn __aexit__(
+        &self,
+        py: Python<'_>,
+        _args: &Bound<'_, PyTuple>,
+    ) -> PyResult<DriverFuture<NoneValue, Infallible>> {
+        let close = self.core.clone().close(None);
+        DriverFuture::spawn_on_tokio(
+            py,
+            boxed_py_future(async { close.await.map(|_graceful| NoneValue) }),
+        )
+    }
+
+    fn __enter__(slf: Py<Self>) -> Py<Self> {
+        slf
+    }
+
+    #[pyo3(signature = (*_args))]
+    fn __exit__(&self, py: Python<'_>, _args: &Bound<'_, PyTuple>) {
+        let Ok(_) = RUNTIME.block_on(py, self.core.clone().close(None));
     }
 
     #[getter]
