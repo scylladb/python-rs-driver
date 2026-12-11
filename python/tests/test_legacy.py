@@ -10,7 +10,7 @@ import pytest
 from helpers.ddl import SchemaQueriesLBP, SchemaQueriesRetryPolicy
 from helpers.session import CONTACT_POINTS, session_builder
 from scylla.cql_types import CqlColumnType
-from scylla.errors import ExecutionError, ScyllaError
+from scylla.errors import ExecutionError, ScyllaError, SessionClosed
 from scylla.legacy import LegacySession, QueryExhausted, ResponseFuture, ResultSet
 from scylla.results import (
     ColumnSpec,
@@ -565,13 +565,13 @@ def test_shutdown_refuses_later_requests() -> None:
     session.shutdown()
     assert session.is_shutdown
 
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
         session.execute("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
-        session.execute_async("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
+        session.execute_async("SELECT release_version FROM system.local").result()
+    with pytest.raises(SessionClosed):
         session.prepare("SELECT release_version FROM system.local")
-    with pytest.raises(ScyllaError):
+    with pytest.raises(SessionClosed):
         session.set_keyspace("system")
 
 
