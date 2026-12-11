@@ -312,14 +312,49 @@ class AddressTranslationFailed(ConnectionPoolBroken, AddressTranslationError): .
 class BrokenConnectionInPool(ConnectionPoolBroken, BrokenConnection):
     """The last connection to the node died, so the pool has no connection."""
 
+class ConnectionSetupErrorKind(IntEnum):
+    """Why a request failed while the driver opened a connection."""
+
+    RequestEncodingFailed = ...
+    """The driver could not encode the request."""
+
+    BodyExtensionsParseFailed = ...
+    """The driver could not parse the extensions of the response body."""
+
+    ConnectionBusy = ...
+    """No stream id was free on the connection."""
+
+    DatabaseError = ...
+    """The node returned an error, for example because it is overloaded.
+    `__cause__` is the `DatabaseError` subclass for that error, for example `Overloaded`."""
+
+    UnexpectedResponse = ...
+    """The node sent a response of the wrong type."""
+
+    SupportedResponseParseFailed = ...
+    """The driver could not parse the SUPPORTED response."""
+
+    AuthenticateResponseParseFailed = ...
+    """The driver could not parse the AUTHENTICATE response."""
+
+    AuthSuccessResponseParseFailed = ...
+    """The driver could not parse the AUTH_SUCCESS response."""
+
+    AuthChallengeResponseParseFailed = ...
+    """The driver could not parse the AUTH_CHALLENGE response."""
+
+    ErrorResponseParseFailed = ...
+    """The driver could not parse the ERROR response."""
+
 class ConnectionSetupFailed(ConnectionPoolBroken):
     """A request failed while the driver opened a connection to a node.
 
     To open a connection, the driver sends its own requests, for example `STARTUP`.
-    `request_kind` tells which one failed.
+    `request_kind` tells which one failed, and `kind` tells why.
     """
 
     request_kind: CqlRequestKind
+    kind: ConnectionSetupErrorKind
 
 class ConnectionAuthenticationFailed(ConnectionPoolBroken):
     """Authentication failed while the driver opened a connection.

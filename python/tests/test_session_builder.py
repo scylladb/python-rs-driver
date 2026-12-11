@@ -852,6 +852,8 @@ def test_pool_failures_are_broken_pool_errors(pool_class: type):
 def test_connection_class_bases():
     # A separate class, so `except ConnectionSetupFailed` does not catch auth failures.
     assert not issubclass(ConnectionAuthenticationFailed, ConnectionSetupFailed)
+    # The request of the user was not sent, so it is not a `RequestFailedError`.
+    assert not issubclass(ConnectionSetupFailed, RequestFailedError)
     # A connection-level failure, not the server's error response, so it is not AuthenticationFailed.
     assert not issubclass(ConnectionAuthenticationFailed, AuthenticationFailed)
     assert issubclass(AddressTranslationFailed, AddressTranslationError)
