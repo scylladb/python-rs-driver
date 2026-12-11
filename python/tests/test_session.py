@@ -101,6 +101,27 @@ async def test_close_can_be_called_more_than_once():
     assert await session.close(timeout=timedelta(seconds=1)) is True
 
 
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_terminate_rejects_new_requests():
+    session = await connect()
+
+    assert await session.terminate() is None
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_after_terminate_completes():
+    session = await connect()
+
+    await session.terminate()
+
+    assert await session.close() is True
+
+
 # Scylla warns about a replication factor below
 # `minimum_replication_factor_warn_threshold`, which is 3 by default.
 RF_WARNING = "minimum_replication_factor_warn_threshold"
