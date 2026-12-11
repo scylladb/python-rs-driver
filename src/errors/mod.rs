@@ -101,6 +101,7 @@ create_exception_multi!(
     (ExecutionError, PyTimeoutError)
 );
 create_exception!(scylla.errors, NoHostAvailable, ExecutionError);
+create_exception!(scylla.errors, SessionClosed, ExecutionError);
 create_exception!(scylla.errors, TraceUnavailable, ExecutionError);
 create_exception!(scylla.errors, MetadataError, ExecutionError);
 create_exception!(scylla.errors, MetadataFetchFailed, MetadataError);
@@ -275,6 +276,7 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
     module.add("ExecutionError", py.get_type::<ExecutionError>())?;
     module.add("OperationTimedOut", py.get_type::<OperationTimedOut>())?;
     module.add("NoHostAvailable", py.get_type::<NoHostAvailable>())?;
+    module.add("SessionClosed", py.get_type::<SessionClosed>())?;
     module.add("MetadataError", py.get_type::<MetadataError>())?;
     module.add("MetadataFetchFailed", py.get_type::<MetadataFetchFailed>())?;
     module.add(

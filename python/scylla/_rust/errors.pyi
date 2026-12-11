@@ -211,6 +211,9 @@ class OperationTimedOut(ExecutionError, TimeoutError):
 
 class NoHostAvailable(ExecutionError): ...
 
+class SessionClosed(ExecutionError):
+    """Raised when a request uses a session that is closed."""
+
 class TraceUnavailable(ExecutionError):
     """Raised when a query trace is not available yet."""
 
