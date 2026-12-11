@@ -1,10 +1,12 @@
 import uuid
+from datetime import timedelta
 
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
 from helpers.session import connect
 from helpers.system_clients import own_client_options
+from scylla.errors import SessionClosed
 from scylla.session import Session
 
 
@@ -74,6 +76,29 @@ async def test_session_id_identifies_the_connections_of_the_session(session: Ses
 
     # The server shows the session id as SESSION_ID in system.clients.
     assert await own_client_options(session), "system.clients has no row with the session id"
+
+
+LOCAL_QUERY = "SELECT key FROM system.local WHERE key = 'local'"
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_rejects_new_requests():
+    session = await connect()
+
+    assert await session.close() is True
+
+    with pytest.raises(SessionClosed):
+        await session.execute(LOCAL_QUERY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_close_can_be_called_more_than_once():
+    session = await connect()
+
+    assert await session.close() is True
+    assert await session.close(timeout=timedelta(seconds=1)) is True
 
 
 # Scylla warns about a replication factor below

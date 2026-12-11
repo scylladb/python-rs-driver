@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -226,6 +227,19 @@ impl SessionCore {
             .await
             .map(|()| NoneValue)
             .map_err(DriverMetadataRefreshError::rust_driver_metadata_error)
+    }
+
+    /// Shuts the session down gracefully. With `timeout`, forces the shutdown
+    /// when it expires.
+    ///
+    /// Returns `false` if the shutdown was forced.
+    pub(crate) async fn close(self, timeout: Option<Duration>) -> Result<bool, Infallible> {
+        let Some(timeout) = timeout else {
+            self.inner.shutdown().await;
+            return Ok(true);
+        };
+
+        Ok(self.inner.shutdown_timeout(timeout).await)
     }
 
     /// Returns the cached Python cluster state snapshot, refreshing it first if
