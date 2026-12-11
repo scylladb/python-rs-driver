@@ -18,8 +18,10 @@ crate-type = ["cdylib"]
 pyo3 = { version = "=0.30.1", features = ["bigdecimal", "num-bigint", "uuid", "chrono", "time", "py-clone"] }
 tokio = { version = "1.42.0", features = ["full"] }
 
-scylla = { version = "=1.10.0", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs", "openssl-010"] }
-scylla-cql-core = { version = "=1.10.0", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs"] }
+# TODO: Use the 1.11.0 release instead of this commit when it is available.
+# The commit adds `Session::shutdown`, which `Session.close()` uses.
+scylla = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs", "openssl-010"] }
+scylla-cql-core = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs"] }
 
 yoke = "0.8.1"
 stable_deref_trait = "1.2"
