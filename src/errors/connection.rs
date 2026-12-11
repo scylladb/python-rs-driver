@@ -10,7 +10,7 @@ use scylla::errors::{
     ConnectionSetupRequestErrorKind, CqlRequestKind, DbError, TranslationError,
 };
 
-use crate::errors::request::db_error_to_pyerr;
+use crate::errors::request::{db_error_to_pyerr, use_keyspace_error_to_pyerr};
 use crate::errors::{
     AddressTranslationFailed, BrokenConnectionInFlight, BrokenConnectionInPool, ConnectTimeout,
     ConnectionAuthenticationFailed, ConnectionPoolBroken, ConnectionSetupFailed, ToPyAttr,
@@ -34,9 +34,11 @@ pub(crate) fn pool_broken_to_pyerr(
         ConnectionError::IoError(e) => {
             with_cause(py_err!(ConnectionPoolBroken, message), io_error_to_pyerr(e))
         }
-        ConnectionError::NoSourcePortForShard(_) | ConnectionError::UseKeyspaceError(_) => {
-            py_err!(ConnectionPoolBroken, message)
+        ConnectionError::UseKeyspaceError(e) => {
+            let cause = use_keyspace_error_to_pyerr(py, e, e.to_string());
+            with_cause(py_err!(ConnectionPoolBroken, message), cause)
         }
+        ConnectionError::NoSourcePortForShard(_) => py_err!(ConnectionPoolBroken, message),
         _ => unreachable!("clippy testifies that the match is exhaustive"),
     }
 }
