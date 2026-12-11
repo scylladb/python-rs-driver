@@ -346,44 +346,47 @@ async def read_all_rows(result: RequestResult, mode: str) -> list[Any]:
     return rows
 
 
-async def count_pages(session: Session, statement: Statement) -> int:
-    pages = 1
-    page = await (await session.execute(statement)).first_page.fetch_next_page()
-    while page is not None:
-        pages += 1
-        page = await page.fetch_next_page()
-    return pages
-
-
 @pytest.mark.asyncio
 @pytest.mark.requires_db
 @pytest.mark.parametrize("mode", ["all", "async-for", "fetch-next-page"])
-async def test_prepare_runs_once_per_page(session: Session, paged_table: str, mode: str):
+@pytest.mark.parametrize("prepared", [False, True], ids=["unprepared", "prepared"])
+async def test_prepare_runs_once_per_request_while_the_columns_stay_the_same(
+    session: Session, paged_table: str, mode: str, prepared: bool
+):
     factory = JoinedRowFactory()
     statement = Statement(f"SELECT id, ck FROM {paged_table}")
     statement.page_size = 2
-    # The server can end with an empty page, so count the pages it sends.
-    pages = await count_pages(session, statement)
+    if prepared:
+        statement = await session.prepare(statement)
 
     rows = await read_all_rows(await session.execute(statement, factory=factory), mode)
 
     assert len(rows) == 4
-    assert factory.prepared == pages
+    assert factory.prepared == 1
 
 
-class FailsOnSecondPage(JoinedRowFactory):
+class FailsOnSecondPrepare(JoinedRowFactory):
     def prepare(self, columns: tuple[ColumnSpec, ...]) -> RowBuilder:
         if self.prepared:
             raise ValueError("prepare failed")
         return super().prepare(columns)
 
 
+def paged_select_all(table: str) -> Statement:
+    statement = Statement(f"SELECT * FROM {table}")
+    statement.page_size = 2
+    return statement
+
+
+# The factory is prepared again only when the columns change, so these tests add a column
+# after the first page.
+
+
 @pytest.mark.asyncio
 @pytest.mark.requires_db
 async def test_all_wraps_prepare_errors_of_later_pages(session: Session, paged_table: str):
-    statement = Statement(f"SELECT id, ck FROM {paged_table}")
-    statement.page_size = 2
-    result = await session.execute(statement, factory=FailsOnSecondPage())
+    result = await session.execute(paged_select_all(paged_table), factory=FailsOnSecondPrepare())
+    await ddl(session, f"ALTER TABLE {paged_table} ADD a int")
 
     with pytest.raises(RowIterationError) as exc_info:
         await result.all()
@@ -394,12 +397,11 @@ async def test_all_wraps_prepare_errors_of_later_pages(session: Session, paged_t
 @pytest.mark.asyncio
 @pytest.mark.requires_db
 async def test_async_iteration_ends_after_error_on_later_page(session: Session, paged_table: str):
-    statement = Statement(f"SELECT id, ck FROM {paged_table}")
-    statement.page_size = 2
-    rows = aiter(await session.execute(statement, factory=FailsOnSecondPage()))
+    rows = aiter(await session.execute(paged_select_all(paged_table), factory=FailsOnSecondPrepare()))
 
-    assert await anext(rows) == "id=0|ck=0"
-    assert await anext(rows) == "id=0|ck=1"
+    assert await anext(rows) == "id=0|ck=0|b=0"
+    assert await anext(rows) == "id=0|ck=1|b=1"
+    await ddl(session, f"ALTER TABLE {paged_table} ADD a int")
     with pytest.raises(RowIterationError):
         await anext(rows)
     with pytest.raises(StopAsyncIteration):
@@ -409,11 +411,11 @@ async def test_async_iteration_ends_after_error_on_later_page(session: Session, 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
 async def test_pages_ends_after_error_on_later_page(session: Session, paged_table: str):
-    statement = Statement(f"SELECT id, ck FROM {paged_table}")
-    statement.page_size = 2
-    pages = aiter((await session.execute(statement, factory=FailsOnSecondPage())).pages())
+    result = await session.execute(paged_select_all(paged_table), factory=FailsOnSecondPrepare())
+    pages = aiter(result.pages())
 
-    assert list(await anext(pages)) == ["id=0|ck=0", "id=0|ck=1"]
+    assert list(await anext(pages)) == ["id=0|ck=0|b=0", "id=0|ck=1|b=1"]
+    await ddl(session, f"ALTER TABLE {paged_table} ADD a int")
     with pytest.raises(RowFactoryError) as exc_info:
         await anext(pages)
     assert isinstance(exc_info.value.__cause__, ValueError)
