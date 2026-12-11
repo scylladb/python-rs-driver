@@ -827,6 +827,7 @@ async def test_connect_to_closed_port_fails():
     with pytest.raises(ConnectFailed) as excinfo:
         await SessionBuilder().contact_points([("127.0.0.1", 1)]).connect()
 
+    assert isinstance(excinfo.value.__cause__, ConnectionRefusedError)
     # The contact point is valid, only the connection failed.
     assert not isinstance(excinfo.value, ContactPointError)
 

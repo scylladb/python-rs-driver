@@ -274,6 +274,8 @@ class ConnectFailed(ExecutionError):
 
     `SessionBuilder.connect()` raises it directly. When a request finds no open connection, it
     raises `ConnectionPoolBroken` instead, with this error as `last_connection_error`.
+
+    For a network error, `__cause__` is the `OSError`, for example `ConnectionRefusedError`.
     """
 
 class ConnectTimeout(ConnectFailed, TimeoutError): ...
