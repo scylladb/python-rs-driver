@@ -252,6 +252,8 @@ async def main() -> None:
     await session.execute("DROP TABLE IF EXISTS examples_ks.select_paging")
     print("\nTable dropped.")
 
+    await session.close()
+
     print("\nOk.")
 
 

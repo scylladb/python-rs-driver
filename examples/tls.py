@@ -37,12 +37,11 @@ async def connect_server_auth(ca: Path, contact_points: list[tuple[str, int]]) -
     tls.load_verify_locations(ca)
     tls.verify_mode = VerifyMode.CERT_REQUIRED
 
-    session = await SessionBuilder().contact_points(contact_points).tls_context(tls).connect()
-
-    result = await session.execute("SELECT release_version FROM system.local")
-    row = await result.first_row()
-    assert row is not None
-    print(f"[server-auth] connected, ScyllaDB version: {row.release_version}")
+    async with await SessionBuilder().contact_points(contact_points).tls_context(tls).connect() as session:
+        result = await session.execute("SELECT release_version FROM system.local")
+        row = await result.first_row()
+        assert row is not None
+        print(f"[server-auth] connected, ScyllaDB version: {row.release_version}")
 
 
 async def connect_mutual_tls(ca: Path, cert: Path, key: Path, contact_points: list[tuple[str, int]]) -> None:
@@ -52,12 +51,11 @@ async def connect_mutual_tls(ca: Path, cert: Path, key: Path, contact_points: li
     tls.load_cert_chain(cert, key)
     tls.verify_mode = VerifyMode.CERT_REQUIRED
 
-    session = await SessionBuilder().contact_points(contact_points).tls_context(tls).connect()
-
-    result = await session.execute("SELECT release_version FROM system.local")
-    row = await result.first_row()
-    assert row is not None
-    print(f"[mutual-tls]  connected, ScyllaDB version: {row.release_version}")
+    async with await SessionBuilder().contact_points(contact_points).tls_context(tls).connect() as session:
+        result = await session.execute("SELECT release_version FROM system.local")
+        row = await result.first_row()
+        assert row is not None
+        print(f"[mutual-tls]  connected, ScyllaDB version: {row.release_version}")
 
 
 async def connect_no_verify(contact_points: list[tuple[str, int]]) -> None:
@@ -65,12 +63,11 @@ async def connect_no_verify(contact_points: list[tuple[str, int]]) -> None:
     tls = TlsContext()
     tls.verify_mode = VerifyMode.CERT_NONE
 
-    session = await SessionBuilder().contact_points(contact_points).tls_context(tls).connect()
-
-    result = await session.execute("SELECT release_version FROM system.local")
-    row = await result.first_row()
-    assert row is not None
-    print(f"[no-verify]   connected, ScyllaDB version: {row.release_version}")
+    async with await SessionBuilder().contact_points(contact_points).tls_context(tls).connect() as session:
+        result = await session.execute("SELECT release_version FROM system.local")
+        row = await result.first_row()
+        assert row is not None
+        print(f"[no-verify]   connected, ScyllaDB version: {row.release_version}")
 
 
 async def main() -> None:

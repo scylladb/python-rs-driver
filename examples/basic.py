@@ -83,5 +83,9 @@ async def main():
     async for row in result:
         print(row)
 
+    # Close the session: it waits for the requests in flight, then closes its connections.
+    # `async with session:` does the same when the block exits.
+    await session.close()
+
 
 asyncio.run(main())

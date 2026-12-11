@@ -260,6 +260,7 @@ async def main() -> None:
     await example_stateful(session)
 
     await session.execute("DROP TABLE IF EXISTS examples_ks.users")
+    await session.close()
     print("\nOk.")
 
 
