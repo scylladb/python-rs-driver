@@ -168,8 +168,9 @@ class SelectedColumnsDictFactory(RowFactory):
     """
     Keep only selected columns in the produced row dict.
 
-    `prepare` runs once per page, so the positions to keep are resolved
-    against the result metadata before any row is built.
+    `prepare` runs once per request, and again only when the columns change,
+    so the positions to keep are resolved against the result metadata before
+    any row is built.
     """
 
     def __init__(self, columns: list[str]) -> None:
