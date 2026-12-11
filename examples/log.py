@@ -33,5 +33,7 @@ async def main():
     )
     await session.use_keyspace("example_ks")
 
+    await session.close()
+
 
 asyncio.run(main())
