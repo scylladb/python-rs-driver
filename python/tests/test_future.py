@@ -10,7 +10,7 @@ from typing import Generic, TypeVar
 import pytest
 import pytest_asyncio
 from helpers.exit_scenarios import SCENARIO_READY
-from helpers.session import connect
+from helpers.session import keyspace_session
 from scylla.errors import ExecutionError, FutureCancelledError, ScyllaError
 from scylla.future import DriverFuture
 from scylla.results import RequestResult
@@ -47,21 +47,10 @@ class Recorder(Generic[T]):
         return await asyncio.to_thread(self.wait, timeout)
 
 
-async def set_up() -> Session:
-    session = await connect()
-    await session.execute("""
-        CREATE KEYSPACE IF NOT EXISTS future_testks
-        WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-    """)
-    await session.execute("USE future_testks")
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    session = await set_up()
-    yield session
-    await session.execute("DROP KEYSPACE future_testks")
+    async with keyspace_session("future_testks") as session:
+        yield session
 
 
 @pytest_asyncio.fixture

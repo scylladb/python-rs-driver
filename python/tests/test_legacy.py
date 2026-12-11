@@ -85,16 +85,16 @@ def connect(keyspace: str, *, tablets: bool) -> LegacySession:
 
 @pytest.fixture(scope="module")
 def session() -> Generator[LegacySession, None, None]:
-    session = connect(KEYSPACE, tablets=True)
-    yield session
-    ddl(session, f"DROP KEYSPACE {KEYSPACE}")
+    with connect(KEYSPACE, tablets=True) as session:
+        yield session
+        ddl(session, f"DROP KEYSPACE {KEYSPACE}")
 
 
 @pytest.fixture(scope="module")
 def session_without_tablets() -> Generator[LegacySession, None, None]:
-    session = connect(KEYSPACE_WITHOUT_TABLETS, tablets=False)
-    yield session
-    ddl(session, f"DROP KEYSPACE {KEYSPACE_WITHOUT_TABLETS}")
+    with connect(KEYSPACE_WITHOUT_TABLETS, tablets=False) as session:
+        yield session
+        ddl(session, f"DROP KEYSPACE {KEYSPACE_WITHOUT_TABLETS}")
 
 
 def connect_without_profile(keyspace: str) -> LegacySession:

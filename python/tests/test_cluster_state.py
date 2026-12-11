@@ -7,6 +7,7 @@ from types import MappingProxyType
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
+from helpers.session import keyspace_session
 from scylla.cluster import ClusterState, ColumnKind, Keyspace, Node, StrategyKind
 from scylla.cql_types import (
     CqlCollectionType,
@@ -28,40 +29,27 @@ TABLE = "cs_test_table"
 TEST_PARTITION_KEY = 1  # Default partition key value for testing
 
 
-async def set_up() -> Session:
-    builder = SessionBuilder().contact_points(["127.0.0.2:9042"])
-    session = await builder.connect()
-    await ddl(
-        session,
-        f"""
-        CREATE KEYSPACE IF NOT EXISTS {KEYSPACE}
-        WITH replication = {{'class': 'NetworkTopologyStrategy', 'datacenter1': '1'}};
-    """,
-    )
-    await ddl(
-        session,
-        f"""
-        CREATE TABLE IF NOT EXISTS {KEYSPACE}.{TABLE}
-        (id int PRIMARY KEY, name text);
-    """,
-    )
-
-    # Execute some queries to initialize replica locators for tablets
-    # This is needed because replica locators are lazily initialized for tablet-enabled tables
-    insert_stmt = Statement(f"INSERT INTO {KEYSPACE}.{TABLE} (id, name) VALUES (?, ?)")
-    p = await session.prepare(insert_stmt)
-
-    warm_up = [session.execute(p, (i % 6, f"test{i % 6}")) for i in range(600)]
-    await asyncio.gather(*warm_up)
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    s = await set_up()
-    yield s
-    await ddl(s, f"DROP KEYSPACE IF EXISTS {KEYSPACE}")
+    builder = SessionBuilder().contact_points(["127.0.0.2:9042"])
+    async with keyspace_session(KEYSPACE, builder) as session:
+        await ddl(
+            session,
+            f"""
+            CREATE TABLE IF NOT EXISTS {KEYSPACE}.{TABLE}
+            (id int PRIMARY KEY, name text);
+        """,
+        )
+
+        # Execute some queries to initialize replica locators for tablets
+        # This is needed because replica locators are lazily initialized for tablet-enabled tables
+        insert_stmt = Statement(f"INSERT INTO {KEYSPACE}.{TABLE} (id, name) VALUES (?, ?)")
+        p = await session.prepare(insert_stmt)
+
+        warm_up = [session.execute(p, (i % 6, f"test{i % 6}")) for i in range(600)]
+        await asyncio.gather(*warm_up)
+
+        yield session
 
 
 @pytest_asyncio.fixture(scope="module")

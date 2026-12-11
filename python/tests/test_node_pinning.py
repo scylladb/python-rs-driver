@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator, Iterable
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import keyspace_session
 from scylla.cluster import ClusterState, Node
 from scylla.errors import ExecutionError
 from scylla.policies.load_balancing import RoutingInfo
@@ -20,25 +20,11 @@ TABLE = "pinned_rows"
 COORDINATOR_QUERY = "SELECT host_id FROM system.local"
 
 
-async def set_up() -> Session:
-    session = await connect()
-    await ddl(
-        session,
-        f"""
-        CREATE KEYSPACE IF NOT EXISTS {KEYSPACE}
-        WITH replication = {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}};
-    """,
-    )
-    await session.use_keyspace(KEYSPACE)
-    await ddl(session, f"CREATE TABLE IF NOT EXISTS {TABLE} (id int PRIMARY KEY, v int);")
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    s = await set_up()
-    yield s
-    await ddl(s, f"DROP KEYSPACE {KEYSPACE}")
+    async with keyspace_session(KEYSPACE) as s:
+        await ddl(s, f"CREATE TABLE IF NOT EXISTS {TABLE} (id int PRIMARY KEY, v int);")
+        yield s
 
 
 class CountingPolicy:
