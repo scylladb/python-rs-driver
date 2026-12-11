@@ -242,6 +242,12 @@ impl SessionCore {
         Ok(self.inner.shutdown_timeout(timeout).await)
     }
 
+    /// Shuts the session down at once. The requests in flight fail.
+    pub(crate) async fn terminate(self) -> Result<NoneValue, Infallible> {
+        self.inner.shutdown_forced().await;
+        Ok(NoneValue)
+    }
+
     /// Returns the cached Python cluster state snapshot, refreshing it first if
     /// the Rust driver has since replaced its own.
     pub(crate) fn cluster_state(&self, py: Python<'_>) -> PyResult<Py<PyClusterState>> {

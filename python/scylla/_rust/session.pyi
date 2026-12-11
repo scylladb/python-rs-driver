@@ -289,6 +289,18 @@ class Session:
         resolves to `False`.
         """
 
+    def terminate(self) -> DriverFuture[None]:
+        """
+        Close the session at once, and do not wait for the requests in flight.
+
+        The session rejects new requests and closes all its connections.
+        The requests in flight fail, for example with `BrokenConnection`.
+        They can fail after the future resolves.
+
+        When the future resolves, all connections of the session are closed.
+        You can call this method during a `close`, and after it.
+        """
+
     def refresh_metadata(self) -> DriverFuture[None]:
         """
         Fetch the current nodes and schema of the cluster and update `cluster_state`.

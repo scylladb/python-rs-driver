@@ -173,6 +173,10 @@ impl PySession {
         DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().close(timeout)))
     }
 
+    fn terminate(&self, py: Python<'_>) -> PyResult<DriverFuture<NoneValue, Infallible>> {
+        DriverFuture::spawn_on_tokio(py, boxed_py_future(self.core.clone().terminate()))
+    }
+
     #[getter]
     fn get_cluster_state(&self, py: Python<'_>) -> PyResult<Py<PyClusterState>> {
         self.core.cluster_state(py)
