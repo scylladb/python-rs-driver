@@ -23,9 +23,21 @@ from helpers.system_clients import own_client_options
 from scylla.auth import Authenticator, AuthenticatorProvider
 from scylla.errors import (
     AddressTranslationError,
+    AddressTranslationFailed,
+    AuthenticationFailed,
+    BrokenConnection,
+    BrokenConnectionInFlight,
+    BrokenConnectionInPool,
+    ConnectionAuthenticationFailed,
+    ConnectionPoolBroken,
+    ConnectionPoolError,
+    ConnectionSetupFailed,
+    ConnectTimeout,
+    ContactPointError,
     HostFilterError,
     HostnameResolutionFailed,
     NoKnownNodes,
+    RequestFailedError,
     SessionConfigError,
 )
 from scylla.policies.address_translator import AddressTranslator, DictAddressTranslator, UntranslatedPeer
@@ -161,10 +173,20 @@ async def test_custom_authenticator_failing_python_side(ccm_contact_points: list
 
     builder = SessionBuilder().contact_points(ccm_contact_points).authenticator_provider(simple_provider)
 
-    with pytest.raises(Exception) as excinfo:
+    with pytest.raises(ConnectionAuthenticationFailed) as excinfo:
         await builder.connect()
 
     assert "Python Authentication Exploded" in str(excinfo.value)
+    assert excinfo.value.__cause__ is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_ccm
+async def test_wrong_password_is_connection_authentication_failed(ccm_contact_points: list[tuple[str, int]]):
+    builder = SessionBuilder().contact_points(ccm_contact_points).user("cassandra", "wrong-password")
+
+    with pytest.raises(ConnectionAuthenticationFailed):
+        await builder.connect()
 
 
 @pytest.mark.asyncio
@@ -802,3 +824,41 @@ async def test_connect_to_unresolvable_hostname_fails():
         await SessionBuilder().contact_points([("nonexistent.invalid", 9042)]).connect()
 
     assert excinfo.value.hostnames == ["nonexistent.invalid:9042"]
+
+
+@pytest.mark.asyncio
+async def test_connect_to_closed_port_fails():
+    with pytest.raises(ConnectionPoolBroken) as excinfo:
+        await SessionBuilder().contact_points([("127.0.0.1", 1)]).connect()
+
+    # A pool failure raises the same class at connect as later, not a ContactPointError.
+    assert not isinstance(excinfo.value, ContactPointError)
+
+
+@pytest.mark.parametrize(
+    "pool_class",
+    [
+        ConnectTimeout,
+        AddressTranslationFailed,
+        BrokenConnectionInPool,
+        ConnectionSetupFailed,
+        ConnectionAuthenticationFailed,
+    ],
+)
+def test_pool_failures_are_broken_pool_errors(pool_class: type):
+    assert issubclass(pool_class, ConnectionPoolBroken)
+
+
+def test_connection_class_bases():
+    # A separate class, so `except ConnectionSetupFailed` does not catch auth failures.
+    assert not issubclass(ConnectionAuthenticationFailed, ConnectionSetupFailed)
+    # The request of the user was not sent, so it is not a `RequestFailedError`.
+    assert not issubclass(ConnectionSetupFailed, RequestFailedError)
+    # A connection-level failure, not the server's error response, so it is not AuthenticationFailed.
+    assert not issubclass(ConnectionAuthenticationFailed, AuthenticationFailed)
+    assert issubclass(AddressTranslationFailed, AddressTranslationError)
+    # `except BrokenConnection` catches both. The second base tells if the request was sent.
+    assert issubclass(BrokenConnectionInPool, BrokenConnection)
+    assert issubclass(BrokenConnectionInFlight, BrokenConnection)
+    assert not issubclass(BrokenConnectionInPool, RequestFailedError)
+    assert not issubclass(BrokenConnectionInFlight, ConnectionPoolError)
