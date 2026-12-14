@@ -1,5 +1,6 @@
 import uuid
-from typing import Any
+from datetime import timedelta
+from typing import Any, Self
 
 from scylla.cluster import ClusterState, Node
 from scylla.future import DriverFuture
@@ -11,7 +12,22 @@ from scylla.tracing import QueryTrace
 class Session:
     """
     Represents a CQL session, which can be used to communicate with the database.
+
+    Use the session as a context manager to close it when the block exits.
+
+    Examples
+    --------
+    >>> async with await SessionBuilder().contact_points(nodes).connect() as session:
+    ...     await session.execute("SELECT * FROM ks.tab")
     """
+
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(self, *args: object) -> None:
+        """Await :meth:`close`. An exception raised in the ``async with`` block propagates."""
+
+    def __enter__(self) -> Self: ...
+    def __exit__(self, *args: object) -> None:
+        """Block until :meth:`close` completes. An exception raised in the ``with`` block propagates."""
 
     @property
     def cluster_state(self) -> ClusterState:
@@ -266,6 +282,38 @@ class Session:
             If the driver could not get a connection to a node.
         RequestFailedError
             If a schema version request failed or the driver could not read its response.
+        """
+
+    def close(self, timeout: timedelta | float | None = None) -> DriverFuture[bool]:
+        """
+        Close the session gracefully.
+
+        The steps are:
+
+        1. The session rejects new requests. They raise `SessionClosed`.
+        2. The session waits until the requests in flight complete.
+        3. The session closes all its connections.
+
+        When the future resolves, all connections of the session are closed.
+        You cannot open the session again. You can call this method more than once.
+
+        If you cancel the future, the session continues to reject new requests,
+        but some connections can stay open. To close them, call `close` again.
+
+        When `timeout` expires, the requests still in flight fail, and the future
+        resolves to `False`.
+        """
+
+    def terminate(self) -> DriverFuture[None]:
+        """
+        Close the session at once, and do not wait for the requests in flight.
+
+        The session rejects new requests and closes all its connections.
+        The requests in flight fail, for example with `BrokenConnection`.
+        They can fail after the future resolves.
+
+        When the future resolves, all connections of the session are closed.
+        You can call this method during a `close`, and after it.
         """
 
     def refresh_metadata(self) -> DriverFuture[None]:

@@ -11,7 +11,7 @@ import pytest
 import pytest_asyncio
 from dateutil.relativedelta import relativedelta
 from helpers.ddl import ddl
-from helpers.session import connect
+from helpers.session import keyspace_session
 from scylla.cql_types import CqlDate, CqlDuration, CqlTime, CqlTimestamp
 from scylla.errors import (
     InvalidValueSerializationError,
@@ -26,27 +26,10 @@ from scylla.errors import (
 from scylla.session import Session
 
 
-async def set_up() -> Session:
-    session = await connect()
-
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS testks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-
-    await session.use_keyspace("testks")
-
-    return session
-
-
 @pytest_asyncio.fixture(scope="module")
 async def session():
-    session = await set_up()
-    yield session
-    await ddl(session, "DROP KEYSPACE testks")
+    async with keyspace_session("testks") as session:
+        yield session
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]

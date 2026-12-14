@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import connect, session_builder
+from helpers.session import keyspace_session, session_builder
 from scylla.errors import TraceUnavailable
 from scylla.session import Session, SessionBuilder
 from scylla.statement import Batch, Consistency, Statement
@@ -19,20 +19,11 @@ ROWS = 5
 
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    session = await connect()
-    await ddl(
-        session,
-        """
-            CREATE KEYSPACE IF NOT EXISTS tracingks
-            WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};
-        """,
-    )
-    await session.use_keyspace("tracingks")
-    await ddl(session, f"CREATE TABLE IF NOT EXISTS {TABLE} (id int PRIMARY KEY, x int);")
-    for i in range(ROWS):
-        await session.execute(f"INSERT INTO {TABLE} (id, x) VALUES ({i}, {i});")
-    yield session
-    await ddl(session, "DROP KEYSPACE tracingks")
+    async with keyspace_session("tracingks") as session:
+        await ddl(session, f"CREATE TABLE IF NOT EXISTS {TABLE} (id int PRIMARY KEY, x int);")
+        for i in range(ROWS):
+            await session.execute(f"INSERT INTO {TABLE} (id, x) VALUES ({i}, {i});")
+        yield session
 
 
 def paged_select(page_size: int = 2) -> Statement:

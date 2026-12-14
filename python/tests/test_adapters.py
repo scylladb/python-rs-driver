@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
-from helpers.session import session_builder
+from helpers.session import keyspace_session, session_builder
 from scylla.adapters import Adapters
 from scylla.cql_types import CqlColumnType, CqlTextType
 from scylla.errors import (
@@ -101,18 +101,10 @@ async def connect_with(adapters: Adapters) -> Session:
 
 @pytest_asyncio.fixture(scope="module")
 async def session() -> AsyncGenerator[Session, None]:
-    setup = await session_builder().connect()
-    await ddl(
-        setup,
-        f"""
-            CREATE KEYSPACE IF NOT EXISTS {KEYSPACE}
-            WITH replication = {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}};
-        """,
-    )
-    await ddl(setup, f"CREATE TYPE IF NOT EXISTS {KEYSPACE}.point (x int, y int)")
-    session = await connect_with(make_adapters())
-    yield session
-    await ddl(setup, f"DROP KEYSPACE {KEYSPACE}")
+    async with keyspace_session(KEYSPACE) as setup:
+        await ddl(setup, f"CREATE TYPE IF NOT EXISTS {KEYSPACE}.point (x int, y int)")
+        async with await connect_with(make_adapters()) as session:
+            yield session
 
 
 TableFactory = Callable[[str, str], Awaitable[str]]

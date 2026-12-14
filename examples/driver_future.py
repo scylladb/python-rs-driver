@@ -147,6 +147,8 @@ def example_fully_sync() -> None:
     rows: list[Any] = result.all().result()
     print(f"  fetched {len(rows)} rows synchronously")
 
+    session.close().result()
+
 
 async def main() -> None:
     session = await setup()
@@ -157,6 +159,7 @@ async def main() -> None:
     example_cancel(session)
     example_fully_sync()
 
+    await session.close()
     print("\nAll examples completed.")
 
 
