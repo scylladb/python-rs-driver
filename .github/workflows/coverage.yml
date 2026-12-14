@@ -45,9 +45,6 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
         with:
           components: llvm-tools-preview
-          # By default the action sets RUSTFLAGS, which overrides the
-          # `--cfg scylla_unstable` in .cargo/config.toml. Build as locally.
-          rustflags: ""
 
       - name: Install cargo-llvm-cov
         run: cargo install --locked "cargo-llvm-cov@${CARGO_LLVM_COV_VERSION}"
