@@ -183,7 +183,9 @@ jobs:
       - name: Import the extension
         run: |
           set -euo pipefail
-          .venv-verify/bin/python -c "import scylla; print('import OK')"
+          # On a free-threaded build, fail if the wheel turns the GIL back on.
+          .venv-verify/bin/python -W "error:The global interpreter lock:RuntimeWarning" \
+            -c "import scylla; print('import OK')"
 
       - name: Run unit tests (no DB required)
         run: |
