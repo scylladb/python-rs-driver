@@ -40,6 +40,7 @@ create_exception!(
     PyConversionFailedError,
     ValueDeserializationError
 );
+create_exception!(scylla.errors, RowFactoryError, DeserializationError);
 
 create_exception!(scylla.errors, ContactPointError, ScyllaError);
 create_exception!(scylla.errors, HostnameResolutionFailed, ContactPointError);
@@ -200,7 +201,6 @@ create_exception!(scylla.errors, ClusterStateTokenError, ScyllaError);
 create_exception!(scylla.errors, AddressTranslationError, ScyllaError);
 create_exception!(scylla.errors, HostFilterError, ScyllaError);
 create_exception!(scylla.errors, TlsError, ScyllaError);
-create_exception!(scylla.errors, RowFactoryError, ScyllaError);
 
 create_exception!(scylla.errors, LoadBalancingPolicyError, ScyllaError);
 create_exception!(scylla.errors, RetryPolicyError, ScyllaError);
