@@ -703,7 +703,7 @@ async def test_batch_falls_back_to_builtin_namedtuple(session: Session, lwt_tabl
 
 
 def test_class_row_factory_rejects_a_non_callable_target():
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         ClassRowFactory(42)  # pyright: ignore[reportArgumentType]
 
     assert "invalid ClassRowFactory target" in str(exc_info.value)
@@ -728,7 +728,7 @@ class PrepareWithoutBase:
 def test_statement_rejects_an_unusable_factory(factory: Any):
     statement = Statement("SELECT 1")
 
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         statement.row_factory = factory
 
     assert "invalid row factory" in str(exc_info.value)
@@ -752,7 +752,7 @@ async def test_callable_with_prepare_is_used_as_a_builder(session: Session, user
 
 
 def test_execution_profile_rejects_an_unusable_factory():
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         ExecutionProfile(row_factory=object())  # pyright: ignore[reportArgumentType]
 
     assert "invalid row factory" in str(exc_info.value)

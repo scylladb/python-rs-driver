@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use pyo3::exceptions::PyTypeError;
 use pyo3::intern;
 use pyo3::prelude::*;
 
@@ -65,8 +66,8 @@ impl From<DriverRowFactoryError> for PyErr {
         let message = e.to_string();
         match e {
             DriverRowFactoryError::InvalidFactory { .. }
-            | DriverRowFactoryError::InvalidClass { .. }
-            | DriverRowFactoryError::UncallableBuilder { .. } => RowFactoryError::new_err(message),
+            | DriverRowFactoryError::InvalidClass { .. } => PyTypeError::new_err(message),
+            DriverRowFactoryError::UncallableBuilder { .. } => RowFactoryError::new_err(message),
             DriverRowFactoryError::PrepareFailed { source } => {
                 with_cause(RowFactoryError::new_err(message), source)
             }
