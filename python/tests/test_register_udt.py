@@ -31,6 +31,24 @@ class Point(NamedTuple):
     y: int
 
 
+class Home(NamedTuple):
+    """A namedtuple with the fields of `address`, but not its registered class."""
+
+    street: str
+    zip: int
+
+
+class Renamed(NamedTuple):
+    """A namedtuple with the fields of `address` under other names."""
+
+    name: str
+    code: int
+
+
+class Short(NamedTuple):
+    street: str
+
+
 class Incomplete:
     def __init__(self, street: str):
         self.street = street
@@ -68,6 +86,7 @@ async def session() -> AsyncGenerator[Session, None]:
     await ddl(setup, f"CREATE TYPE IF NOT EXISTS {KEYSPACE}.point (x int, y int)")
     await ddl(setup, f"CREATE TYPE IF NOT EXISTS {KEYSPACE}.route (start frozen<point>, stop frozen<point>)")
     await ddl(setup, f"CREATE TYPE IF NOT EXISTS {KEYSPACE}.plain (a int)")
+    await ddl(setup, f'CREATE TYPE IF NOT EXISTS {KEYSPACE}.odd ("class" int, "my-field" int)')
     session = await connect_with(make_adapters())
     yield session
     await ddl(setup, f"DROP KEYSPACE {KEYSPACE}")
@@ -124,6 +143,37 @@ async def test_dict_is_still_written(session: Session, table_factory: TableFacto
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
+async def test_namedtuple_is_written(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "namedtuple_write")
+
+    await session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, Home("Main St", 1)))
+
+    assert await read_back(session, table, "home") == Address("Main St", 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_namedtuple_is_written_by_position(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "namedtuple_position")
+
+    await session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, Renamed("Main St", 1)))
+
+    assert await read_back(session, table, "home") == Address("Main St", 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_short_namedtuple_is_an_error(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "short_namedtuple")
+
+    with pytest.raises(TypeMismatchSerializationError) as exc_info:
+        await session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, Short("Main St")))
+
+    assert "field zip is missing" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
 async def test_object_of_a_subclass_is_written(session: Session, table_factory: TableFactory):
     table = await table_factory("id int PRIMARY KEY, home frozen<address>", "subclass_write")
 
@@ -153,7 +203,9 @@ async def test_object_of_another_class_is_rejected(session: Session, table_facto
     table = await table_factory("id int PRIMARY KEY, home frozen<address>", "other_class")
 
     with pytest.raises(TypeMismatchSerializationError) as exc_info:
-        await session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, Point(1, 2)))
+        await session.execute(
+            f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, AcceptsAnything(street="Main St", zip=1))
+        )
 
     assert exc_info.value.bind_marker == 1
 
@@ -183,18 +235,54 @@ async def test_nested_values_are_created_in_one_pass(session: Session, table_fac
     assert await read_back(session, table, "homes") == {Address("Main St", 1)}
     assert await read_back(session, table, "by_name") == {"a": Point(5, 6)}
     assert await read_back(session, table, "pair") == (Point(7, 8), 9)
-    # A UDT with no class stays a dict, and its registered fields still become objects.
-    assert await read_back(session, table, "route") == {"start": Point(0, 0), "stop": Point(1, 1)}
+    # A UDT with no class is a namedtuple, and its registered fields still become objects.
+    route = await read_back(session, table, "route")
+    assert route._asdict() == {"start": Point(0, 0), "stop": Point(1, 1)}
 
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
-async def test_unregistered_udt_is_read_as_a_dict(session: Session, table_factory: TableFactory):
+async def test_unregistered_udt_is_read_as_a_namedtuple(session: Session, table_factory: TableFactory):
     table = await table_factory("id int PRIMARY KEY, value frozen<plain>", "unregistered")
 
     await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (1, {"a": 1}))
 
-    assert await read_back(session, table, "value") == {"a": 1}
+    value = await read_back(session, table, "value")
+    assert type(value).__name__ == "plain"
+    assert value._fields == ("a",)
+    assert value.a == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_unregistered_udt_round_trips(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, value frozen<plain>", "namedtuple_round_trip")
+    await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (1, {"a": 1}))
+    value = await read_back(session, table, "value")
+
+    await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (2, value))
+
+    result = await session.execute(f"SELECT value FROM {table} WHERE id = 2")
+    row = await result.first_row()
+    assert row is not None
+    assert row["value"] == value
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_namedtuple_with_renamed_fields_round_trips(session: Session, table_factory: TableFactory):
+    table = await table_factory("id int PRIMARY KEY, value frozen<odd>", "renamed_round_trip")
+    await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (1, {"class": 1, "my-field": 2}))
+    value = await read_back(session, table, "value")
+    assert "class" not in value._fields
+    assert "my-field" not in value._fields
+
+    await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (2, value))
+
+    result = await session.execute(f"SELECT value FROM {table} WHERE id = 2")
+    row = await result.first_row()
+    assert row is not None
+    assert tuple(row["value"]) == (1, 2)
 
 
 @pytest.mark.asyncio
@@ -244,6 +332,22 @@ async def test_constructor_with_kwargs_accepts_every_field(table_factory: TableF
     home = await read_back(kwargs_session, table, "home")
 
     assert home.fields == {"street": "a", "zip": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_udt_registered_as_dict_round_trips(table_factory: TableFactory):
+    adapters = Adapters()
+    adapters.register_udt(KEYSPACE, "address", dict)
+    dict_session = await connect_with(adapters)
+    table = await table_factory("id int PRIMARY KEY, homes list<frozen<address>>", "dict_class")
+    homes = [{"street": "Main St", "zip": 1}, {"street": "Side St", "zip": None}]
+    await dict_session.execute(f"INSERT INTO {table} (id, homes) VALUES (?, ?)", (1, homes))
+
+    read = await read_back(dict_session, table, "homes")
+
+    assert read == homes
+    assert all(type(home) is dict for home in read)
 
 
 @pytest.mark.asyncio
