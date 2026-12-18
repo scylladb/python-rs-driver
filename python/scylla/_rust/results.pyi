@@ -14,9 +14,9 @@ class RowFactory:
     `prepare` receives the column metadata of a page and returns the callable
     that builds every row of that page. Work that depends only on the columns
     - a namedtuple class, a name lookup table, validation of a target type -
-    is therefore done once per page, not once per row. `prepare` runs again
-    for every page, because the columns can change between pages, for
-    example after a schema change.
+    is therefore done once per request, not once per row. `prepare` runs
+    again only when the columns of a page differ from the columns of the
+    previous page of the same request, for example after a schema change.
 
     Wherever a factory is accepted, a bare callable is accepted too. The
     driver uses it as the builder directly and skips the `prepare` step.

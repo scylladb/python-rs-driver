@@ -1,32 +1,107 @@
 use crate::adapters::Adapters;
 use crate::adapters::resolved::ResolvedAdapters;
+use crate::core::results::columns;
 use crate::deserialize::error::{DriverDeserializationError, DriverRowIterationError};
 use crate::deserialize::row_factory::{PyRowFactory, RowBuilder};
 use crate::deserialize::value::{PyDeserializeValue, PyDeserializedValue};
+use pyo3::sync::MutexExt;
 use pyo3::{Py, PyAny, PyResult, Python};
 use scylla::deserialize::FrameSlice;
 use scylla::deserialize::row::ColumnIterator;
+use scylla::frame::response::result::ColumnSpec;
 use scylla::response::query_result::QueryResult;
 use scylla_cql_core::deserialize::result::RawRowIterator;
 use stable_deref_trait::StableDeref;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use yoke::{Yoke, Yokeable};
 
-/// How the rows of each page become Python objects.
+/// How the rows of each page of one request become Python objects.
 #[derive(Clone)]
 pub(crate) struct RowReader {
     factory: PyRowFactory,
     adapters: Arc<Adapters>,
+    /// Shared by all clones, because they read pages of the same request.
+    last: Arc<Mutex<Option<LastResolved>>>,
+}
+
+/// The last page of a request, with the rows resolved against its columns.
+struct LastResolved {
+    /// Holds the columns to compare the next page with. While it is alive, no other page can get
+    /// the same address for its columns.
+    query_result: Arc<QueryResult>,
+    rows: Arc<ResolvedRows>,
+}
+
+impl LastResolved {
+    /// Whether a page with these columns can reuse the rows resolved for the last page.
+    fn reusable_for(&self, specs: &[ColumnSpec<'_>]) -> bool {
+        let Some(last) = columns(&self.query_result) else {
+            return false;
+        };
+
+        // Pages of a prepared statement share its metadata, so the address is enough.
+        std::ptr::eq(last, specs) || last == specs
+    }
 }
 
 impl RowReader {
     pub(crate) fn new(factory: PyRowFactory, adapters: Arc<Adapters>) -> Self {
-        Self { factory, adapters }
+        Self {
+            factory,
+            adapters,
+            last: Arc::default(),
+        }
     }
 
     pub(crate) fn factory(&self) -> &PyRowFactory {
         &self.factory
+    }
+
+    /// Resolves the rows of a page again only if its columns differ from the last page's.
+    fn resolve(
+        &self,
+        py: Python<'_>,
+        query_result: &Arc<QueryResult>,
+        specs: &[ColumnSpec<'_>],
+    ) -> PyResult<Arc<ResolvedRows>> {
+        if let Some(rows) = self.last_rows(py, specs) {
+            return Ok(rows);
+        }
+
+        let rows = Arc::new(ResolvedRows::resolve(py, specs, self)?);
+        let last = LastResolved {
+            query_result: Arc::clone(query_result),
+            rows: Arc::clone(&rows),
+        };
+
+        // Dropped after the lock is released, because dropping it can run Python code.
+        let _previous = self.last.lock_py_attached(py).unwrap().replace(last);
+
+        Ok(rows)
+    }
+
+    fn last_rows(&self, py: Python<'_>, specs: &[ColumnSpec<'_>]) -> Option<Arc<ResolvedRows>> {
+        let last = self.last.lock_py_attached(py).unwrap();
+        match last.as_ref() {
+            Some(last) if last.reusable_for(specs) => Some(Arc::clone(&last.rows)),
+            _ => None,
+        }
+    }
+}
+
+/// The row builder and the read adapters, resolved against the columns of a page.
+pub(crate) struct ResolvedRows {
+    builder: RowBuilder,
+    adapters: ResolvedAdapters,
+}
+
+impl ResolvedRows {
+    fn resolve(py: Python<'_>, specs: &[ColumnSpec<'_>], reader: &RowReader) -> PyResult<Self> {
+        Ok(Self {
+            builder: RowBuilder::resolve(py, &reader.factory, specs)?,
+            adapters: ResolvedAdapters::resolve(py, specs, &reader.adapters),
+        })
     }
 }
 
@@ -35,8 +110,7 @@ impl RowReader {
 pub(crate) enum ResolvedPage {
     Rows {
         query_result: Arc<QueryResult>,
-        builder: RowBuilder,
-        adapters: ResolvedAdapters,
+        resolved: Arc<ResolvedRows>,
     },
     NonRows(Arc<QueryResult>),
 }
@@ -47,17 +121,14 @@ impl ResolvedPage {
         query_result: Arc<QueryResult>,
         reader: &RowReader,
     ) -> PyResult<Self> {
-        let Some(rows) = query_result.deserialized_metadata_and_rows() else {
+        let Some(specs) = columns(&query_result) else {
             return Ok(Self::NonRows(query_result));
         };
-        let specs = rows.metadata().col_specs();
-        let builder = RowBuilder::resolve(py, &reader.factory, specs)?;
-        let adapters = ResolvedAdapters::resolve(py, specs, &reader.adapters);
+        let resolved = reader.resolve(py, &query_result, specs)?;
 
         Ok(Self::Rows {
             query_result,
-            builder,
-            adapters,
+            resolved,
         })
     }
 
@@ -74,8 +145,7 @@ impl ResolvedPage {
 pub(crate) enum RowsIteratorKind {
     Rows {
         rows: PageRowIterator,
-        builder: RowBuilder,
-        adapters: ResolvedAdapters,
+        resolved: Arc<ResolvedRows>,
     },
     NonRows,
 }
@@ -85,12 +155,10 @@ impl RowsIteratorKind {
         match page {
             ResolvedPage::Rows {
                 query_result,
-                builder,
-                adapters,
+                resolved,
             } => RowsIteratorKind::Rows {
                 rows: PageRowIterator::new(query_result),
-                builder,
-                adapters,
+                resolved,
             },
             ResolvedPage::NonRows(_) => RowsIteratorKind::NonRows,
         }
@@ -111,16 +179,11 @@ impl RowsIteratorKind {
         &mut self,
         py: Python<'_>,
     ) -> Option<Result<Py<PyAny>, DriverRowIterationError>> {
-        let RowsIteratorKind::Rows {
-            rows,
-            builder,
-            adapters,
-        } = self
-        else {
+        let RowsIteratorKind::Rows { rows, resolved } = self else {
             return None;
         };
 
-        rows.next_row(py, builder, adapters)
+        rows.next_row(py, &resolved.builder, &resolved.adapters)
     }
 }
 
