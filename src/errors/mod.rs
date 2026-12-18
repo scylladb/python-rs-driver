@@ -27,7 +27,7 @@ create_exception!(
     UnsupportedTypeDeserializationError,
     DeserializationError
 );
-create_exception!(scylla.errors, DecodeFailedError, DeserializationError);
+create_exception!(scylla.errors, DeserializeFailedError, DeserializationError);
 create_exception!(scylla.errors, PyConversionFailedError, DeserializationError);
 
 create_exception!(scylla.errors, ContactPointError, ScyllaError);
@@ -238,7 +238,10 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
         "UnsupportedTypeDeserializationError",
         py.get_type::<UnsupportedTypeDeserializationError>(),
     )?;
-    module.add("DecodeFailedError", py.get_type::<DecodeFailedError>())?;
+    module.add(
+        "DeserializeFailedError",
+        py.get_type::<DeserializeFailedError>(),
+    )?;
     module.add(
         "PyConversionFailedError",
         py.get_type::<PyConversionFailedError>(),

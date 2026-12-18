@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 
 use crate::errors::execution::DriverExecuteError;
 use crate::errors::{
-    DecodeFailedError, PyConversionFailedError, RowFactoryError, RowIterationError,
+    DeserializeFailedError, PyConversionFailedError, RowFactoryError, RowIterationError,
     UnsupportedTypeDeserializationError, get_type_name, with_cause,
 };
 
@@ -287,7 +287,7 @@ impl From<DriverDeserializationError> for PyErr {
                 (UnsupportedTypeDeserializationError::new_err(message), None)
             }
             DeserializationErrorKind::ScyllaDecodeFailed { .. } => {
-                (DecodeFailedError::new_err(message), None)
+                (DeserializeFailedError::new_err(message), None)
             }
             DeserializationErrorKind::PythonConversionFailed { source } => {
                 (PyConversionFailedError::new_err(message), Some(*source))
