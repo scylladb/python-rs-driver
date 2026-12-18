@@ -299,7 +299,7 @@ impl<'a, 'py> PyAnyWrapper<'a, 'py> {
                 // The type is still rejected, so its mismatch error is the useful one.
                 Ok(None) => return Ok(None),
                 Err(error) => {
-                    return Err(DriverValueSerializationError::python_interop_failed(error).into());
+                    return Err(DriverValueSerializationError::write_adapter_failed(error).into());
                 }
             },
         };
@@ -308,7 +308,7 @@ impl<'a, 'py> PyAnyWrapper<'a, 'py> {
             .map_err(DriverValueSerializationError::python_interop_failed)?;
         let adapted = convert
             .call1((self.0, cql_type))
-            .map_err(DriverValueSerializationError::python_interop_failed)?;
+            .map_err(DriverValueSerializationError::write_adapter_failed)?;
         Ok(Some(adapted))
     }
 

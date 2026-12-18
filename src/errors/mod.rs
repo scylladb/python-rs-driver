@@ -94,11 +94,7 @@ create_exception_multi!(
     (ValueSerializationError, PyValueError)
 );
 create_exception!(scylla.errors, SerializeFailedError, ValueSerializationError);
-create_exception!(
-    scylla.errors,
-    PySerializationFailedError,
-    ValueSerializationError
-);
+create_exception!(scylla.errors, WriteAdapterError, ValueSerializationError);
 
 /* Failures while executing a request */
 
@@ -403,10 +399,7 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
         "SerializeFailedError",
         py.get_type::<SerializeFailedError>(),
     )?;
-    module.add(
-        "PySerializationFailedError",
-        py.get_type::<PySerializationFailedError>(),
-    )?;
+    module.add("WriteAdapterError", py.get_type::<WriteAdapterError>())?;
     module.add(
         "ClusterStateTokenError",
         py.get_type::<ClusterStateTokenError>(),

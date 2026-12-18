@@ -10,10 +10,9 @@ use scylla::serialize::value::{
 use scylla::value::ValueOverflow;
 
 use crate::errors::{
-    InvalidValueSerializationError, MissingValue, PySerializationFailedError,
-    RowSerializationError, SerializeFailedError, ToPyAttr, TypeMismatchSerializationError,
-    UnsupportedTypeSerializationError, ValueOverflowSerializationError, WrongNumberOfValues,
-    py_err, with_cause,
+    InvalidValueSerializationError, MissingValue, RowSerializationError, SerializeFailedError,
+    ToPyAttr, TypeMismatchSerializationError, UnsupportedTypeSerializationError,
+    ValueOverflowSerializationError, WriteAdapterError, WrongNumberOfValues, py_err, with_cause,
 };
 
 /// Errors that can occur while serializing the values of one statement as a row.
@@ -56,9 +55,12 @@ pub(crate) enum DriverValueSerializationError {
     /// A vector element is null, which CQL cannot represent.
     #[error("A vector element cannot be None")]
     NullVectorElement,
-    /// An error occurred while interacting with Python objects during serialization.
+    /// A Python call of the driver on the value failed.
     #[error("Python serialization failed")]
     PythonInteropFailed { source: Box<PyErr> },
+    /// A registered writer or `__cql_value__` raised.
+    #[error("Write adapter failed")]
+    WriteAdapterFailed { source: Box<PyErr> },
 }
 
 /// Identifies the bind marker of a value, by position or by name.
@@ -179,6 +181,12 @@ impl DriverValueSerializationError {
         }
     }
 
+    pub(crate) fn write_adapter_failed(source: PyErr) -> Self {
+        Self::WriteAdapterFailed {
+            source: Box::new(source),
+        }
+    }
+
     fn to_pyerr(&self, py: Python<'_>, message: String, bind_marker: Option<&BindMarker>) -> PyErr {
         match self {
             Self::UnsupportedType { .. } => {
@@ -194,7 +202,11 @@ impl DriverValueSerializationError {
                 py_err!(py, InvalidValueSerializationError, message; bind_marker)
             }
             Self::PythonInteropFailed { source } => with_cause(
-                py_err!(py, PySerializationFailedError, message; bind_marker),
+                py_err!(py, SerializeFailedError, message; bind_marker),
+                source.clone_ref(py),
+            ),
+            Self::WriteAdapterFailed { source } => with_cause(
+                py_err!(py, WriteAdapterError, message; bind_marker),
                 source.clone_ref(py),
             ),
         }

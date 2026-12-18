@@ -9,6 +9,7 @@ from helpers.session import session_builder
 from scylla.adapters import Adapters
 from scylla.errors import (
     ReadAdapterError,
+    SerializeFailedError,
     TypeMismatchSerializationError,
 )
 from scylla.results import ClassRowFactory, DictRowFactory, NamedTupleRowFactory, TupleRowFactory
@@ -35,6 +36,14 @@ class Point(NamedTuple):
 class Incomplete:
     def __init__(self, street: str):
         self.street = street
+
+
+class UnreadableStreet:
+    zip = 1
+
+    @property
+    def street(self) -> str:
+        raise RuntimeError("street is not readable")
 
 
 class AcceptsAnything:
@@ -253,6 +262,21 @@ async def test_value_error_is_the_same_for_every_row_factory(table_factory: Tabl
 
     assert exc_info.value.column_name == "home"
     assert exc_info.value.column_index == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_field_that_cannot_be_read_is_reported(table_factory: TableFactory):
+    adapters = Adapters()
+    adapters.register_udt(KEYSPACE, "address", UnreadableStreet)
+    unreadable_session = await connect_with(adapters)
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "unreadable_field")
+
+    with pytest.raises(SerializeFailedError) as exc_info:
+        await unreadable_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, UnreadableStreet()))
+
+    assert exc_info.value.bind_marker == 1
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
 
 
 @pytest.mark.asyncio
