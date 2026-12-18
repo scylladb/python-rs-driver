@@ -11,6 +11,7 @@ from scylla.errors import (
     PyConversionFailedError,
     TypeMismatchSerializationError,
 )
+from scylla.results import ClassRowFactory, DictRowFactory, NamedTupleRowFactory, TupleRowFactory
 from scylla.session import Session
 
 KEYSPACE = "register_udt_ks"
@@ -230,6 +231,28 @@ async def test_constructor_that_rejects_a_field_is_reported(table_factory: Table
         await read_back(incomplete_session, table, "home")
 
     assert isinstance(exc_info.value.__cause__, TypeError)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+@pytest.mark.parametrize(
+    "factory",
+    [DictRowFactory(), TupleRowFactory(), NamedTupleRowFactory(), ClassRowFactory(AcceptsAnything), tuple],
+    ids=["dict", "tuple", "namedtuple", "class", "builder"],
+)
+async def test_value_error_is_the_same_for_every_row_factory(table_factory: TableFactory, factory: Any):
+    adapters = Adapters()
+    adapters.register_udt(KEYSPACE, "address", Incomplete)
+    incomplete_session = await connect_with(adapters)
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "rejected_field_factories")
+    await incomplete_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, {"street": "a", "zip": 1}))
+    result = await incomplete_session.execute(f"SELECT home FROM {table} WHERE id = 1", factory=factory)
+
+    with pytest.raises(PyConversionFailedError) as exc_info:
+        await result.first_row()
+
+    assert exc_info.value.column_name == "home"
+    assert exc_info.value.column_index == 0
 
 
 @pytest.mark.asyncio

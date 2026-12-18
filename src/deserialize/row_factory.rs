@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, RwLock};
 
-use pyo3::exceptions::{PyNotImplementedError, PyValueError};
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::{PyOnceLock, RwLockExt};
 use pyo3::types::{PyDict, PyString, PyTuple};
@@ -9,7 +9,9 @@ use pyo3::{Borrowed, PyClass, PyTypeInfo, intern};
 use scylla::frame::response::result::ColumnSpec;
 
 use crate::cluster::metadata::query_metadata::{PyColumnSpec, column_spec_tuple};
-use crate::deserialize::error::{DriverRowFactoryError, DriverRowIterationError};
+use crate::deserialize::error::{
+    DriverDeserializationError, DriverRowFactoryError, DriverRowIterationError,
+};
 use crate::utils::PyValueOrError;
 
 /// Base class of all row factories. A subclass overrides `prepare`, which
@@ -305,7 +307,7 @@ impl RowBuilder {
     pub(crate) fn build<'py, V: IntoPyObject<'py>>(
         &self,
         py: Python<'py>,
-        values: impl ExactSizeIterator<Item = Result<V, DriverRowIterationError>>,
+        values: impl ExactSizeIterator<Item = Result<V, DriverDeserializationError>>,
     ) -> Result<Py<PyAny>, DriverRowIterationError> {
         let row = match self {
             // tuple.__new__(Row, (v, ...))
@@ -336,7 +338,7 @@ impl RowBuilder {
 fn named_values<'py, V: IntoPyObject<'py>>(
     py: Python<'py>,
     names: &[Py<PyString>],
-    values: impl Iterator<Item = Result<V, DriverRowIterationError>>,
+    values: impl Iterator<Item = Result<V, DriverDeserializationError>>,
 ) -> Result<Bound<'py, PyDict>, DriverRowIterationError> {
     let row = PyDict::new(py);
 
@@ -347,11 +349,35 @@ fn named_values<'py, V: IntoPyObject<'py>>(
     Ok(row)
 }
 
+/// Collects the values into a tuple.
+///
+/// `PyTuple::new` accepts only a `PyErr` as the error of an item. A value error
+/// that went into it would come out as a `PyErr`, and we could not tell it apart
+/// from a failure of the tuple itself. So the closure saves the typed error in
+/// `value_error` and gives `PyTuple::new` a placeholder error that only stops it.
+/// Collecting the values into a `Vec` first is simpler, but it adds work to each
+/// row and was measurably slower.
 fn row_values<'py, V: IntoPyObject<'py>>(
     py: Python<'py>,
-    values: impl ExactSizeIterator<Item = Result<V, DriverRowIterationError>>,
+    values: impl ExactSizeIterator<Item = Result<V, DriverDeserializationError>>,
 ) -> Result<Bound<'py, PyTuple>, DriverRowIterationError> {
-    Ok(PyTuple::new(py, values.map(PyValueOrError::new))?)
+    let mut value_error = None;
+    let row = PyTuple::new(
+        py,
+        values.map(|value| {
+            PyValueOrError::new(value.map_err(|err| {
+                value_error = Some(err);
+                // Placeholder: it only stops PyTuple::new. The caller returns `value_error`.
+                PyRuntimeError::new_err("a row value failed")
+            }))
+        }),
+    );
+
+    if let Some(err) = value_error {
+        return Err(err.into());
+    }
+
+    Ok(row?)
 }
 
 fn spec_names<'a>(specs: &'a [ColumnSpec<'_>]) -> Vec<&'a str> {

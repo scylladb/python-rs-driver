@@ -231,18 +231,14 @@ impl<'a, 'py> ColumnDeserializer<'a, 'py> {
 }
 
 impl Iterator for ColumnDeserializer<'_, '_> {
-    type Item = Result<PyDeserializedValue, DriverRowIterationError>;
+    type Item = Result<PyDeserializedValue, DriverDeserializationError>;
 
     // Without it, each value returns the large result enum through memory.
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         let column = match self.columns.next()? {
             Ok(column) => column,
-            Err(err) => {
-                return Some(Err(
-                    DriverDeserializationError::scylla_decode_failed(err).into()
-                ));
-            }
+            Err(err) => return Some(Err(DriverDeserializationError::scylla_decode_failed(err))),
         };
 
         Some(
@@ -255,7 +251,6 @@ impl Iterator for ColumnDeserializer<'_, '_> {
             .map_err(|err| {
                 err.at_column_name(column.spec.name())
                     .at_column_index(column.index)
-                    .into()
             }),
         )
     }
