@@ -35,11 +35,7 @@ create_exception!(
     DeserializeFailedError,
     ValueDeserializationError
 );
-create_exception!(
-    scylla.errors,
-    PyConversionFailedError,
-    ValueDeserializationError
-);
+create_exception!(scylla.errors, ReadAdapterError, ValueDeserializationError);
 create_exception!(scylla.errors, RowFactoryError, DeserializationError);
 
 create_exception!(scylla.errors, ContactPointError, ScyllaError);
@@ -256,10 +252,7 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
         "DeserializeFailedError",
         py.get_type::<DeserializeFailedError>(),
     )?;
-    module.add(
-        "PyConversionFailedError",
-        py.get_type::<PyConversionFailedError>(),
-    )?;
+    module.add("ReadAdapterError", py.get_type::<ReadAdapterError>())?;
     module.add("ContactPointError", py.get_type::<ContactPointError>())?;
     module.add(
         "HostnameResolutionFailed",

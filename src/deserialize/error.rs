@@ -7,8 +7,8 @@ use pyo3::prelude::*;
 
 use crate::errors::execution::DriverExecuteError;
 use crate::errors::{
-    DeserializeFailedError, PyConversionFailedError, RowFactoryError,
-    UnsupportedTypeDeserializationError, get_type_name, with_cause,
+    DeserializeFailedError, ReadAdapterError, RowFactoryError, UnsupportedTypeDeserializationError,
+    get_type_name, with_cause,
 };
 
 /* Row factory errors */
@@ -158,10 +158,12 @@ pub(crate) enum DeserializationErrorKind {
     ScyllaDecodeFailed {
         source: scylla::deserialize::DeserializationError,
     },
-    /// An error occurred during conversion to a Python object
-    /// (e.g. invalid UTF-8, unsupported type for Python conversion, etc.).
+    /// The driver could not make the Python object of a decoded value.
     #[error("Python conversion failed")]
     PythonConversionFailed { source: Box<pyo3::PyErr> },
+    /// A registered UDT class raised.
+    #[error("Read adapter failed")]
+    ReadAdapterFailed { source: Box<pyo3::PyErr> },
 }
 
 impl DeserializationErrorLocation {
@@ -222,6 +224,15 @@ impl DriverDeserializationError {
     pub(crate) fn python_conversion_failed(source: pyo3::PyErr) -> Self {
         Self {
             kind: DeserializationErrorKind::PythonConversionFailed {
+                source: Box::new(source),
+            },
+            location: DeserializationErrorLocation::default(),
+        }
+    }
+
+    pub(crate) fn read_adapter_failed(source: pyo3::PyErr) -> Self {
+        Self {
+            kind: DeserializationErrorKind::ReadAdapterFailed {
                 source: Box::new(source),
             },
             location: DeserializationErrorLocation::default(),
@@ -309,7 +320,10 @@ impl From<DriverDeserializationError> for PyErr {
                 (DeserializeFailedError::new_err(message), None)
             }
             DeserializationErrorKind::PythonConversionFailed { source } => {
-                (PyConversionFailedError::new_err(message), Some(*source))
+                (DeserializeFailedError::new_err(message), Some(*source))
+            }
+            DeserializationErrorKind::ReadAdapterFailed { source } => {
+                (ReadAdapterError::new_err(message), Some(*source))
             }
         };
 

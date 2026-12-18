@@ -8,7 +8,7 @@ from helpers.ddl import ddl
 from helpers.session import session_builder
 from scylla.adapters import Adapters
 from scylla.errors import (
-    PyConversionFailedError,
+    ReadAdapterError,
     TypeMismatchSerializationError,
 )
 from scylla.results import ClassRowFactory, DictRowFactory, NamedTupleRowFactory, TupleRowFactory
@@ -227,7 +227,7 @@ async def test_constructor_that_rejects_a_field_is_reported(table_factory: Table
     table = await table_factory("id int PRIMARY KEY, home frozen<address>", "rejected_field")
     await incomplete_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, {"street": "a", "zip": 1}))
 
-    with pytest.raises(PyConversionFailedError) as exc_info:
+    with pytest.raises(ReadAdapterError) as exc_info:
         await read_back(incomplete_session, table, "home")
 
     assert isinstance(exc_info.value.__cause__, TypeError)
@@ -248,7 +248,7 @@ async def test_value_error_is_the_same_for_every_row_factory(table_factory: Tabl
     await incomplete_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, {"street": "a", "zip": 1}))
     result = await incomplete_session.execute(f"SELECT home FROM {table} WHERE id = 1", factory=factory)
 
-    with pytest.raises(PyConversionFailedError) as exc_info:
+    with pytest.raises(ReadAdapterError) as exc_info:
         await result.first_row()
 
     assert exc_info.value.column_name == "home"

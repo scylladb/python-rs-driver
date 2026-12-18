@@ -139,8 +139,12 @@ class ValueDeserializationError(DeserializationError):
     inner_path: list[str] | None
 
 class UnsupportedTypeDeserializationError(ValueDeserializationError): ...
-class DeserializeFailedError(ValueDeserializationError): ...
-class PyConversionFailedError(ValueDeserializationError): ...
+
+class DeserializeFailedError(ValueDeserializationError):
+    """Raised when the driver cannot make the Python value. The Python error, if any, is the `__cause__`."""
+
+class ReadAdapterError(ValueDeserializationError):
+    """Raised when a registered UDT class raises. Its exception is the `__cause__`."""
 
 class RowFactoryError(DeserializationError):
     """Raised when the row factory, its `prepare` or the row builder fails."""
