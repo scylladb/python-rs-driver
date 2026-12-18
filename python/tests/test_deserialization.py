@@ -12,7 +12,7 @@ import pytest_asyncio
 from helpers.ddl import ddl
 from helpers.session import keyspace_session
 from scylla.cql_types import CqlColumnType, CqlDate, CqlDuration, CqlEmpty, CqlTextType, CqlTime, CqlTimestamp, CqlValue
-from scylla.errors import RowIterationError
+from scylla.errors import RowFactoryError
 from scylla.results import ColumnSpec, RowBuilder, RowFactory
 from scylla.session import Session
 
@@ -1195,7 +1195,7 @@ async def test_row_factory_python_error_is_wrapped(session: Session, table_facto
 
     result = await session.execute(f"SELECT * FROM {table}", factory=FailingFactory())
 
-    with pytest.raises(RowIterationError) as exc_info:
+    with pytest.raises(RowFactoryError) as exc_info:
         await result.first_row()
 
-    assert exc_info.value.__cause__ is not None
+    assert isinstance(exc_info.value.__cause__, ValueError)

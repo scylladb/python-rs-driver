@@ -7,13 +7,13 @@ use pyo3::prelude::*;
 
 use crate::errors::execution::DriverExecuteError;
 use crate::errors::{
-    DeserializeFailedError, PyConversionFailedError, RowFactoryError, RowIterationError,
+    DeserializeFailedError, PyConversionFailedError, RowFactoryError,
     UnsupportedTypeDeserializationError, get_type_name, with_cause,
 };
 
 /* Row factory errors */
 
-/// A row factory that is not valid, or that failed to prepare for a page.
+/// A row factory that is not valid, or that failed to prepare for a page or to build a row.
 #[derive(Debug, thiserror::Error)]
 pub enum DriverRowFactoryError {
     #[error(
@@ -36,6 +36,9 @@ pub enum DriverRowFactoryError {
 
     #[error("Failed to prepare the row factory for the result metadata")]
     PrepareFailed { source: PyErr },
+
+    #[error("Failed to build a row with the row factory")]
+    BuildFailed { source: PyErr },
 }
 
 impl DriverRowFactoryError {
@@ -59,6 +62,10 @@ impl DriverRowFactoryError {
     pub(crate) fn prepare_failed(source: PyErr) -> Self {
         Self::PrepareFailed { source }
     }
+
+    pub(crate) fn build_failed(source: PyErr) -> Self {
+        Self::BuildFailed { source }
+    }
 }
 
 impl From<DriverRowFactoryError> for PyErr {
@@ -68,7 +75,8 @@ impl From<DriverRowFactoryError> for PyErr {
             DriverRowFactoryError::InvalidFactory { .. }
             | DriverRowFactoryError::InvalidClass { .. } => PyTypeError::new_err(message),
             DriverRowFactoryError::UncallableBuilder { .. } => RowFactoryError::new_err(message),
-            DriverRowFactoryError::PrepareFailed { source } => {
+            DriverRowFactoryError::PrepareFailed { source }
+            | DriverRowFactoryError::BuildFailed { source } => {
                 with_cause(RowFactoryError::new_err(message), source)
             }
         }
@@ -85,20 +93,17 @@ pub(crate) enum DriverRowIterationError {
     /// The request for the next page failed; raised as on the first page.
     #[error(transparent)]
     FailedToFetchNextPage(DriverExecuteError),
-    /// An error occurred in Python code during processing of a row.
-    #[error("Row iteration error: a Python error occurred during processing of a row")]
-    PythonError(#[from] PyErr),
+    /// The row factory failed to prepare for the next page, or to build a row.
+    #[error(transparent)]
+    RowFactory(#[from] DriverRowFactoryError),
 }
 
 impl From<DriverRowIterationError> for PyErr {
     fn from(e: DriverRowIterationError) -> PyErr {
-        let message = e.to_string();
         match e {
             DriverRowIterationError::Deserialization(e) => e.into(),
             DriverRowIterationError::FailedToFetchNextPage(e) => e.into(),
-            DriverRowIterationError::PythonError(e) => {
-                with_cause(RowIterationError::new_err(message), e)
-            }
+            DriverRowIterationError::RowFactory(e) => e.into(),
         }
     }
 }

@@ -134,9 +134,7 @@ impl PageCore {
         loop {
             Python::attach(|py| -> PyResult<()> {
                 if let Some(next_page) = next_page.take() {
-                    rows_iterator
-                        .update(py, Arc::new(next_page), &reader)
-                        .map_err(|err| DriverRowIterationError::PythonError(err.into()))?;
+                    rows_iterator.update(py, Arc::new(next_page), &reader)?;
                 }
 
                 drain_page(py, &mut rows_iterator, list.bind(py))
@@ -239,7 +237,7 @@ pub(crate) async fn next_row_with_paging(
             if let Some(next_page) = next_page.take()
                 && let Err(err) = rows_iterator.update(py, Arc::new(next_page), reader)
             {
-                return Some(Err(DriverRowIterationError::PythonError(err.into())));
+                return Some(Err(err.into()));
             }
 
             rows_iterator.next(py)

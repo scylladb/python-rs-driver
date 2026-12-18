@@ -177,11 +177,13 @@ impl PyBuiltinRowBuilder {
             )));
         }
 
-        // The values are already Python objects, so only Python errors can occur.
+        // Called from a user builder: raise the plain exception, the driver wraps it later.
         self.builder
             .build(py, values.iter().map(Ok))
             .map_err(|err| match err {
-                DriverRowIterationError::PythonError(err) => err,
+                DriverRowIterationError::RowFactory(DriverRowFactoryError::BuildFailed {
+                    source,
+                }) => source,
                 err => err.into(),
             })
     }
@@ -313,24 +315,25 @@ impl RowBuilder {
             // tuple.__new__(Row, (v, ...))
             Self::NamedTuple(class) => {
                 let fields = row_values(py, values)?;
-                tuple_new(py)?.call1((class, fields))?
+                tuple_new(py).and_then(|new| new.call1((class, fields)))
             }
             // {name: v, ...}
-            Self::Dict(names) => named_values(py, names, values)?.into_any(),
+            Self::Dict(names) => Ok(named_values(py, names, values)?.into_any()),
             // (v, ...)
-            Self::Tuple => row_values(py, values)?.into_any(),
+            Self::Tuple => Ok(row_values(py, values)?.into_any()),
             // cls(name=v, ...)
             Self::Class { class, names } => {
                 let kwargs = named_values(py, names, values)?;
-                class.bind(py).call((), Some(&kwargs))?
+                class.bind(py).call((), Some(&kwargs))
             }
             // build((v, ...))
             Self::Custom(build) => {
                 let args = row_values(py, values)?;
-                build.bind(py).call1((args,))?
+                build.bind(py).call1((args,))
             }
         };
 
+        let row = row.map_err(DriverRowFactoryError::build_failed)?;
         Ok(row.unbind())
     }
 }
@@ -343,7 +346,8 @@ fn named_values<'py, V: IntoPyObject<'py>>(
     let row = PyDict::new(py);
 
     for (name, value) in names.iter().zip(values) {
-        row.set_item(name, value?)?;
+        row.set_item(name, value?)
+            .map_err(DriverRowFactoryError::build_failed)?;
     }
 
     Ok(row)
@@ -377,7 +381,7 @@ fn row_values<'py, V: IntoPyObject<'py>>(
         return Err(err.into());
     }
 
-    Ok(row?)
+    Ok(row.map_err(DriverRowFactoryError::build_failed)?)
 }
 
 fn spec_names<'a>(specs: &'a [ColumnSpec<'_>]) -> Vec<&'a str> {

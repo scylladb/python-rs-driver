@@ -19,8 +19,6 @@ pub(crate) use macros::py_err;
 
 create_exception!(scylla.errors, ScyllaError, PyException);
 
-create_exception!(scylla.errors, RowIterationError, ScyllaError);
-
 create_exception!(scylla.errors, DeserializationError, ScyllaError);
 create_exception!(
     scylla.errors,
@@ -229,7 +227,6 @@ pub(crate) fn get_type_name(obj: Borrowed<PyAny>) -> String {
 #[pymodule]
 pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ScyllaError", py.get_type::<ScyllaError>())?;
-    module.add("RowIterationError", py.get_type::<RowIterationError>())?;
     module.add(
         "DeserializationError",
         py.get_type::<DeserializationError>(),
