@@ -82,9 +82,9 @@ pub(crate) enum DriverRowIterationError {
     /// An error occurred during deserialization of a CQL value into a Python object.
     #[error(transparent)]
     Deserialization(#[from] DriverDeserializationError),
-    /// An error occurred while fetching the next page of results from the Rust driver during iteration.
-    #[error("Row iteration error: failed to fetch next page of results")]
-    FailedToFetchNextPage(#[source] DriverExecuteError),
+    /// The request for the next page failed; raised as on the first page.
+    #[error(transparent)]
+    FailedToFetchNextPage(DriverExecuteError),
     /// An error occurred in Python code during processing of a row.
     #[error("Row iteration error: a Python error occurred during processing of a row")]
     PythonError(#[from] PyErr),
@@ -95,9 +95,7 @@ impl From<DriverRowIterationError> for PyErr {
         let message = e.to_string();
         match e {
             DriverRowIterationError::Deserialization(e) => e.into(),
-            DriverRowIterationError::FailedToFetchNextPage(e) => {
-                with_cause(RowIterationError::new_err(message), e.into())
-            }
+            DriverRowIterationError::FailedToFetchNextPage(e) => e.into(),
             DriverRowIterationError::PythonError(e) => {
                 with_cause(RowIterationError::new_err(message), e)
             }

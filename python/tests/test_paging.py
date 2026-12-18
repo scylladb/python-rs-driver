@@ -6,7 +6,8 @@ import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
 from helpers.session import keyspace_session
-from scylla.results import PagingState
+from scylla.errors import InvalidRequest
+from scylla.results import PagingState, RequestResult
 from scylla.session import Session
 from scylla.statement import Statement
 
@@ -586,6 +587,46 @@ async def test_pages_can_be_iterated_more_than_once(
 
     assert first == second
     assert sorted(row["id"] for page in first for row in page) == list(range(10))
+
+
+async def read_remaining_rows(result: RequestResult, mode: str) -> list[Any]:
+    if mode == "all":
+        return await result.all()
+
+    if mode == "async-for":
+        return [row async for row in result]
+
+    if mode == "pages":
+        return [row async for page in result.pages() for row in page]
+
+    rows = list(result.first_page)
+    page = await result.first_page.fetch_next_page()
+    while page is not None:
+        rows.extend(page)
+        page = await page.fetch_next_page()
+    return rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+@pytest.mark.parametrize("mode", ["all", "async-for", "pages", "fetch-next-page"])
+async def test_failed_later_page_raises_the_class_of_the_first_page(
+    session: Session,
+    table_factory: TableFactory,
+    mode: str,
+):
+    table = await table_factory("id int PRIMARY KEY, x int", "paging_dropped_table")
+    await insert_rows(session, table, 4)
+    statement = Statement(f"SELECT * FROM {table}")
+    statement.page_size = 2
+    result = await session.execute(statement)
+
+    await ddl(session, f"DROP TABLE {table}")
+
+    with pytest.raises(InvalidRequest):
+        await session.execute(statement)
+    with pytest.raises(InvalidRequest):
+        await read_remaining_rows(result, mode)
 
 
 @pytest.mark.asyncio
