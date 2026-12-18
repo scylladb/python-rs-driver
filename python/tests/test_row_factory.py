@@ -375,6 +375,20 @@ async def test_all_wraps_prepare_errors_of_later_pages(session: Session, paged_t
     assert isinstance(exc_info.value.__cause__, ValueError)
 
 
+class ReturnsUncallableBuilder(RowFactory):
+    def prepare(self, columns: tuple[ColumnSpec, ...]) -> RowBuilder:
+        return "not a builder"  # pyright: ignore[reportReturnType]
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_uncallable_builder_raises_one_row_factory_error(session: Session, users: str):
+    with pytest.raises(RowFactoryError, match="invalid row builder 'str'") as exc_info:
+        await session.execute(f"SELECT * FROM {users}", factory=ReturnsUncallableBuilder())
+
+    assert exc_info.value.__cause__ is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.requires_db
 async def test_async_iteration_ends_after_error_on_later_page(session: Session, paged_table: str):

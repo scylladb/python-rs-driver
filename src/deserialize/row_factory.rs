@@ -266,7 +266,7 @@ impl RowBuilder {
         py: Python<'_>,
         factory: &PyRowFactory,
         specs: &[ColumnSpec<'_>],
-    ) -> PyResult<Self> {
+    ) -> Result<Self, DriverRowFactoryError> {
         Ok(match factory {
             PyRowFactory::NamedTuple => Self::named_tuple(py, &spec_names(specs))?,
             PyRowFactory::Dict => Self::Dict(column_names(py, specs)),
@@ -276,15 +276,18 @@ impl RowBuilder {
                 names: column_names(py, specs),
             },
             PyRowFactory::Deferred(deferred) => {
-                let columns = column_spec_tuple(py, specs)?;
-                let builder = deferred
-                    .bind(py)
-                    .call_method1(intern!(py, "prepare"), (columns,))?;
+                let builder = column_spec_tuple(py, specs)
+                    .and_then(|columns| {
+                        deferred
+                            .bind(py)
+                            .call_method1(intern!(py, "prepare"), (columns,))
+                    })
+                    .map_err(DriverRowFactoryError::prepare_failed)?;
 
                 if !builder.is_callable() {
-                    return Err(
-                        DriverRowFactoryError::uncallable_builder(builder.as_borrowed()).into(),
-                    );
+                    return Err(DriverRowFactoryError::uncallable_builder(
+                        builder.as_borrowed(),
+                    ));
                 }
 
                 Self::Custom(builder.unbind())
@@ -293,8 +296,9 @@ impl RowBuilder {
         })
     }
 
-    fn named_tuple(py: Python<'_>, names: &[&str]) -> PyResult<Self> {
-        Ok(Self::NamedTuple(namedtuple_class(py, names)?))
+    fn named_tuple(py: Python<'_>, names: &[&str]) -> Result<Self, DriverRowFactoryError> {
+        let class = namedtuple_class(py, names).map_err(DriverRowFactoryError::prepare_failed)?;
+        Ok(Self::NamedTuple(class))
     }
 
     /// Builds one Python row out of the values of its columns, in column order.

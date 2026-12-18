@@ -8,7 +8,6 @@ use scylla::response::query_result::QueryResult;
 
 use crate::core::results::page_rows;
 use crate::deserialize::rows::{ResolvedPage, RowReader};
-use crate::errors::execution::DriverExecuteError;
 
 /// The rows of a settled page: a list, `None` for a result without rows, or the error.
 pub(super) type Rows = PyResult<Option<Py<PyList>>>;
@@ -27,9 +26,8 @@ pub(super) fn build_rows(
     query_result: Arc<QueryResult>,
     reader: &RowReader,
 ) -> Rows {
-    ResolvedPage::new(py, query_result, reader)
-        .map_err(|err| DriverExecuteError::row_factory_failed(err).into())
-        .and_then(|page| page_rows(py, page))
+    let page = ResolvedPage::new(py, query_result, reader)?;
+    page_rows(py, page)
 }
 
 pub(super) fn clone_rows(py: Python<'_>, rows: &Rows) -> Rows {

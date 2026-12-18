@@ -12,7 +12,7 @@ use crate::errors::{
 
 /* Row factory errors */
 
-/// Errors that can occur while accepting a row factory from Python.
+/// A row factory that is not valid, or that failed to prepare for a page.
 #[derive(Debug, thiserror::Error)]
 pub enum DriverRowFactoryError {
     #[error(
@@ -32,6 +32,9 @@ pub enum DriverRowFactoryError {
          row values"
     )]
     UncallableBuilder { type_name: String },
+
+    #[error("Failed to prepare the row factory for the result metadata")]
+    PrepareFailed { source: PyErr },
 }
 
 impl DriverRowFactoryError {
@@ -51,11 +54,23 @@ impl DriverRowFactoryError {
         let type_name = get_type_name(obj);
         Self::UncallableBuilder { type_name }
     }
+
+    pub(crate) fn prepare_failed(source: PyErr) -> Self {
+        Self::PrepareFailed { source }
+    }
 }
 
 impl From<DriverRowFactoryError> for PyErr {
     fn from(e: DriverRowFactoryError) -> PyErr {
-        RowFactoryError::new_err(e.to_string())
+        let message = e.to_string();
+        match e {
+            DriverRowFactoryError::InvalidFactory { .. }
+            | DriverRowFactoryError::InvalidClass { .. }
+            | DriverRowFactoryError::UncallableBuilder { .. } => RowFactoryError::new_err(message),
+            DriverRowFactoryError::PrepareFailed { source } => {
+                with_cause(RowFactoryError::new_err(message), source)
+            }
+        }
     }
 }
 
