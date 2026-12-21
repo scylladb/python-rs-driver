@@ -102,6 +102,7 @@ jobs:
           # `-i python`: ["3.11","3.12"] -> `-i python3.11 -i python3.12`.
           args: >-
             --release
+            --locked
             --out dist
             --features pyo3/extension-module,openssl-vendored
             -i python${{ join(fromJSON(inputs.pythons), ' -i python') }}
