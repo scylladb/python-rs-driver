@@ -12,5 +12,6 @@ TBD.
    serial-consistency
    execution-profiles
    driver-config-reporting
+   client-routes
 
 ```
