@@ -25,6 +25,21 @@
     "schedule": [
         "* * * * 6"
     ],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "description": "The manylinux images in the targets input of lib-build.yml. The github-actions manager does not read a JSON string.",
+            "managerFilePatterns": [
+                "/^\\.github/workflows/lib-build\\.yml$/"
+            ],
+            "matchStrings": [
+                "\"container\":\"(?<depName>[^:\"]+):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\""
+            ],
+            "datasourceTemplate": "docker",
+            // Pypa tags are dates with a build number, such as 2026.12.19-1.
+            "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$"
+        }
+    ],
     "lockFileMaintenance": {
         "enabled": true,
         "schedule": [
