@@ -1,4 +1,5 @@
 use pyo3::prelude::*;
+use scylla::client::client_routes::ClientRoutesConfigError;
 
 use crate::errors::{SessionConfigError, StatementConfigError, get_type_name, with_cause};
 use crate::tls::TlsConfigError;
@@ -39,6 +40,10 @@ pub(crate) enum DriverSessionConfigError {
     /// An OpenSSL operation failed while building the TLS context.
     #[error("TLS configuration error")]
     InvalidTlsConfig { source: TlsConfigError },
+
+    /// The client routes configuration has no proxies.
+    #[error("Invalid client routes configuration: {source}")]
+    InvalidClientRoutesConfig { source: ClientRoutesConfigError },
 }
 
 impl DriverSessionConfigError {

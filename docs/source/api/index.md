@@ -21,6 +21,7 @@ The root also exports `Adapters`, `Batch`, `BatchType`, `PreparedStatement`, `Re
 | [`scylla.policies`](reference/scylla/policies/index) | Pluggable driver behaviour: which nodes a request goes to and in what order (load balancing, host filters), what happens when a request fails or is slow (retry, speculative execution), how node addresses are translated, and where client-side timestamps come from. Each has its own submodule, such as `scylla.policies.retry`, to import from; `scylla.policies` itself exports nothing. |
 | [`scylla.auth`](reference/scylla/auth/index) | `Authenticator` and `AuthenticatorProvider` for custom authentication. Plain username and password needs nothing from here, see `SessionBuilder.user()`. |
 | [`scylla.tls`](reference/scylla/tls/index) | Encrypting connections to the cluster. `TlsContext` holds the certificates and the `VerifyMode`, and is passed to `SessionBuilder.tls_context()`; `TlsConfig` is the snapshot the builder keeps. |
+| [`scylla.client_routes`](reference/scylla/client_routes/index) | Connecting through ScyllaDB Cloud private endpoints (AWS PrivateLink, GCP Private Service Connect). `ClientRoutesConfig` holds one `ClientRoutesProxy` for each connection ID. Experimental. |
 | [`scylla.errors`](reference/scylla/errors/index) | Every exception the driver raises. |
 | [`scylla.tracing`](reference/scylla/tracing/index) | Query traces. `QueryTrace` and its `TraceEvent` steps, returned by the `fetch_query_trace()` methods. |
 | [`scylla.routing`](reference/scylla/routing/index) | `Token`, `ReplicaLocator`, `Shard` and `Target`, for code that cares which node a request goes to. |
@@ -39,6 +40,7 @@ reference/scylla/cluster/index
 reference/scylla/policies/index
 reference/scylla/auth/index
 reference/scylla/tls/index
+reference/scylla/client_routes/index
 reference/scylla/errors/index
 reference/scylla/tracing/index
 reference/scylla/routing/index

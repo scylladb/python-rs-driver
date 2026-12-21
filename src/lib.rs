@@ -15,6 +15,7 @@ use tokio::task::JoinHandle;
 mod adapters;
 mod batch;
 mod cache;
+mod client_routes;
 mod cluster;
 mod core;
 mod cql_types;
@@ -176,6 +177,7 @@ fn scylla(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     add_submodule(py, module, "cluster", cluster::cluster)?;
     add_submodule(py, module, "routing", routing::routing)?;
     add_submodule(py, module, "tls", tls::tls)?;
+    add_submodule(py, module, "client_routes", client_routes::client_routes)?;
     add_submodule(py, module, "future", future::future)?;
     add_submodule(py, module, "legacy", legacy::legacy)?;
     add_submodule(py, module, "tracing", query_trace::query_trace)?;
