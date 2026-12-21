@@ -20,7 +20,7 @@ tokio = { version = "1.42.0", features = ["full"] }
 
 # TODO: Use the 1.11.0 release instead of this commit when it is available.
 # The commit adds `Session::shutdown`, which `Session.close()` uses.
-scylla = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs", "openssl-010"] }
+scylla = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs", "unstable-client-routes", "openssl-010"] }
 scylla-cql-core = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde", features = ["chrono-04", "bigdecimal-04", "num-bigint-04", "unstable-python-rs"] }
 
 yoke = "0.8.1"
