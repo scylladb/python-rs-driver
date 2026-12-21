@@ -32,6 +32,8 @@ class ClientRoutesConfig:
     """
     The private endpoint connections that the session routes its connections through.
 
+    Pass it to :meth:`~scylla.session.SessionBuilder.client_routes`.
+
     Experimental: this API can change in a minor release.
     """
 

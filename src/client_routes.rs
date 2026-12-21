@@ -59,10 +59,6 @@ impl PyClientRoutesProxy {
 /// The private endpoint connections that the driver routes its connections through.
 #[pyclass(module = "scylla.client_routes", frozen, name = "ClientRoutesConfig")]
 pub(crate) struct PyClientRoutesConfig {
-    #[expect(
-        dead_code,
-        reason = "SessionBuilder.client_routes() reads it in the next commit"
-    )]
     pub(crate) inner: ClientRoutesConfig,
     proxies: Py<PySequence>,
 }

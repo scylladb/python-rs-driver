@@ -1,5 +1,6 @@
 use crate::RUNTIME;
 use crate::adapters::{Adapters, PyAdapters};
+use crate::client_routes::PyClientRoutesConfig;
 use crate::deserialize::row_factory::PyRowFactory;
 use crate::enums::{
     PyCompression, PyConsistency, PyPoolSize, PySelfIdentity, PyWriteCoalescingDelay,
@@ -513,6 +514,19 @@ impl SessionBuilder {
         Ok(slf)
     }
 
+    fn client_routes<'py>(
+        slf: PyRef<'py, Self>,
+        py: Python<'py>,
+        config: Option<Py<PyClientRoutesConfig>>,
+    ) -> PyRef<'py, Self> {
+        {
+            let mut inner = slf.inner.lock_py_attached(py).unwrap();
+            inner.config.client_routes_config = config.as_ref().map(|c| c.get().inner.clone());
+            inner.client_routes = config;
+        }
+        slf
+    }
+
     fn get_config<'py>(&self, py: Python<'py>) -> PyResult<Py<PySessionBuilderConfig>> {
         let inner = self.inner.lock_py_attached(py).unwrap();
         Py::new(py, inner.clone())
@@ -604,6 +618,8 @@ struct PySessionBuilderConfig {
     pub tls_context: Option<Py<PyTlsConfig>>,
     #[pyo3(get)]
     pub adapters: Option<Py<PyAdapters>>,
+    #[pyo3(get)]
+    pub client_routes: Option<Py<PyClientRoutesConfig>>,
     /// `execution_profile()` was called: a legacy session then uses execution profiles.
     is_execution_profile_set: bool,
 }
@@ -634,6 +650,7 @@ impl PySessionBuilderConfig {
             timestamp_generator: None,
             tls_context: None,
             adapters: None,
+            client_routes: None,
             is_execution_profile_set: false,
         })
     }
