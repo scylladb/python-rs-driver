@@ -8,6 +8,7 @@ PUBLIC_MODULES = [
     "scylla",
     "scylla.adapters",
     "scylla.auth",
+    "scylla.client_routes",
     "scylla.cluster",
     "scylla.errors",
     "scylla.future",

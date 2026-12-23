@@ -78,6 +78,11 @@ test:
 test-rust:
 	cargo test --no-default-features --features rust-tests
 
+# The native tests that start their own cluster. They need ccm on PATH.
+.PHONY: test-rust-ccm
+test-rust-ccm:
+	cargo test --no-default-features --features rust-tests -- --ignored
+
 .PHONY: coverage
 coverage:
 	scripts/coverage.sh
