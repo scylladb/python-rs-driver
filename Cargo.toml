@@ -39,5 +39,8 @@ pin-project-lite = "0.2.17"
 futures = { version = "0.3.33", default-features = false, features = ["std"] }
 openssl = { version = "0.10", optional = true }
 
+[dev-dependencies]
+scylla-proxy = { git = "https://github.com/scylladb/scylla-rust-driver", rev = "090fc4c544fedad49cf7d607df48f85b452b9fde" }
+
 [build-dependencies]
 pyo3-build-config = "=0.30.1"
