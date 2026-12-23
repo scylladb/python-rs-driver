@@ -25,8 +25,11 @@ from scylla.errors import (
     AddressTranslationError,
     AddressTranslationFailed,
     AuthenticationFailed,
+    BrokenConnection,
     ConnectFailed,
     ConnectionAuthenticationFailed,
+    ConnectionPoolBroken,
+    ConnectionPoolError,
     ConnectionSetupFailed,
     ConnectTimeout,
     ContactPointError,
@@ -852,3 +855,7 @@ def test_connection_class_bases():
     # A connection-level failure, not the server's error response, so it is not AuthenticationFailed.
     assert not issubclass(ConnectionAuthenticationFailed, AuthenticationFailed)
     assert issubclass(AddressTranslationFailed, AddressTranslationError)
+    # Both are failures of the last attempt; an earlier attempt possibly reached a node.
+    assert issubclass(BrokenConnection, RequestFailedError)
+    assert issubclass(ConnectionPoolError, RequestFailedError)
+    assert not issubclass(ConnectionPoolBroken, BrokenConnection)

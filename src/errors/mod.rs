@@ -137,7 +137,9 @@ create_exception_multi!(
 create_exception!(scylla.errors, ConnectionSetupFailed, ConnectFailed);
 create_exception!(scylla.errors, ConnectionAuthenticationFailed, ConnectFailed);
 
-create_exception!(scylla.errors, ConnectionPoolError, ExecutionError);
+create_exception!(scylla.errors, RequestFailedError, ExecutionError);
+
+create_exception!(scylla.errors, ConnectionPoolError, RequestFailedError);
 create_exception!(scylla.errors, ConnectionPoolBroken, ConnectionPoolError);
 create_exception!(
     scylla.errors,
@@ -145,8 +147,6 @@ create_exception!(
     ConnectionPoolError
 );
 create_exception!(scylla.errors, NodeDisabledByHostFilter, ConnectionPoolError);
-
-create_exception!(scylla.errors, RequestFailedError, ExecutionError);
 
 create_exception!(scylla.errors, PrepareError, ExecutionError);
 create_exception!(scylla.errors, PreparedStatementIdsMismatch, PrepareError);

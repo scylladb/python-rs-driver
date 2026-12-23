@@ -298,7 +298,15 @@ class ConnectionAuthenticationFailed(ConnectFailed):
 
     request_kind: CqlRequestKind
 
-class ConnectionPoolError(ExecutionError): ...
+class RequestFailedError(ExecutionError):
+    """The last attempt to run the request failed.
+
+    The driver can try a request on more than one node. An earlier attempt possibly reached a
+    node, so this error does not tell if a node executed the request.
+    """
+
+class ConnectionPoolError(RequestFailedError):
+    """The last attempt failed because the driver had no connection to the node."""
 
 class ConnectionPoolBroken(ConnectionPoolError):
     """All connections to the node are closed, and the driver has not opened a new one yet.
@@ -311,7 +319,6 @@ class ConnectionPoolBroken(ConnectionPoolError):
 
 class ConnectionPoolInitializing(ConnectionPoolError): ...
 class NodeDisabledByHostFilter(ConnectionPoolError): ...
-class RequestFailedError(ExecutionError): ...
 class PrepareError(ExecutionError): ...
 class PreparedStatementIdsMismatch(PrepareError): ...
 
