@@ -67,6 +67,21 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get install -y libssl-dev pkg-config
 
+      # These tests start their own cluster with ccm. They run before `make up`,
+      # so that the two clusters do not share the runner (as in the Rust driver).
+      - name: Install ccm
+        run: pip install "ccm @ git+https://github.com/scylladb/scylla-ccm.git@master"
+
+      - name: Allow more async I/O for the ccm nodes
+        run: sudo sh -c "echo 2097152 >> /proc/sys/fs/aio-max-nr"
+
+      # Its side effect creates ~/.ccm. It exits non-zero because no cluster exists.
+      - name: Create the ccm directory
+        run: ccm status || true
+
+      - name: Run native Rust tests that use ccm
+        run: make test-rust-ccm
+
       - name: Start ScyllaDB cluster
         run: make up
 
