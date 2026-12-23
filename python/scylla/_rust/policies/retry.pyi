@@ -1,6 +1,6 @@
 from typing import Protocol, runtime_checkable
 
-from scylla.errors import RequestFailedError, SerializationError
+from scylla.errors import RequestEncodingFailed, RequestFailedError, SerializationError
 from scylla.statement import Consistency
 
 class RetryDecision:
@@ -52,9 +52,11 @@ class RequestInfo:
     Information about a failed request.
 
     Attributes:
-        error (`RequestFailedError` | `SerializationError`): The exception
-            for the failed attempt. It is the same class that `execute` raises
-            for this failure, for example `ReadTimeout`.
+        error (`RequestFailedError` | `RequestEncodingFailed` | `SerializationError`):
+            The exception for the failed attempt. It is the same class that `execute`
+            raises for this failure, for example `ReadTimeout`. It is never a
+            `ConnectionPoolError`: if a node has no connection, the driver tries the
+            next node and does not ask the policy.
 
         is_idempotent (`bool`): A request is idempotent if it can be applied multiple times
             without changing the result of the initial application.
@@ -65,7 +67,7 @@ class RequestInfo:
     """
 
     @property
-    def error(self) -> RequestFailedError | SerializationError: ...
+    def error(self) -> RequestFailedError | RequestEncodingFailed | SerializationError: ...
     @property
     def is_idempotent(self) -> bool: ...
     @property
