@@ -12,8 +12,8 @@ from scylla.adapters import Adapters
 from scylla.cql_types import CqlColumnType, CqlTextType
 from scylla.errors import (
     InvalidValueSerializationError,
-    PySerializationFailedError,
     UnsupportedTypeSerializationError,
+    WriteAdapterError,
 )
 from scylla.session import Session
 from scylla.statement import Batch
@@ -279,7 +279,7 @@ async def test_adapter_does_not_change_types_the_driver_accepts(session: Session
 async def test_exception_from_adapter_is_reported(session: Session, table_factory: TableFactory):
     table = await table_factory("id int PRIMARY KEY, value text", "broken_table")
 
-    with pytest.raises(PySerializationFailedError) as exc_info:
+    with pytest.raises(WriteAdapterError) as exc_info:
         await session.execute(f"INSERT INTO {table} (id, value) VALUES (?, ?)", (1, Broken()))
 
     assert exc_info.value.bind_marker == 1

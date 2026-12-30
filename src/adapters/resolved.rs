@@ -105,7 +105,7 @@ impl AdapterTree {
         adapter
             .apply(value)
             .map(PyDeserializedValue::new)
-            .map_err(DriverDeserializationError::python_conversion_failed)
+            .map_err(DriverDeserializationError::read_adapter_failed)
     }
 }
 

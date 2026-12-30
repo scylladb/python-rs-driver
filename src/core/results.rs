@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::TaskExecutionMode;
 use crate::core::session::{BoundStatement, fetch_page};
 use crate::core::traces::{PendingQueryTrace, TraceLog, fetch_trace};
-use crate::deserialize::error::DriverRowIterationError;
+use crate::deserialize::error::{DriverRowFactoryError, DriverRowIterationError};
 use crate::deserialize::rows::{ResolvedPage, RowReader, RowsIteratorKind};
 use crate::errors::execution::{DriverExecuteError, DriverTraceError};
 use crate::results::RequestResult;
@@ -32,9 +32,8 @@ impl PageCore {
         query_result: QueryResult,
         query_pager: Pager,
         reader: RowReader,
-    ) -> Result<Self, DriverExecuteError> {
-        let page = ResolvedPage::new(py, Arc::new(query_result), &reader)
-            .map_err(DriverExecuteError::row_factory_failed)?;
+    ) -> Result<Self, DriverRowFactoryError> {
+        let page = ResolvedPage::new(py, Arc::new(query_result), &reader)?;
 
         Ok(Self {
             query_pager,
@@ -135,9 +134,7 @@ impl PageCore {
         loop {
             Python::attach(|py| -> PyResult<()> {
                 if let Some(next_page) = next_page.take() {
-                    rows_iterator
-                        .update(py, Arc::new(next_page), &reader)
-                        .map_err(DriverRowIterationError::PythonError)?;
+                    rows_iterator.update(py, Arc::new(next_page), &reader)?;
                 }
 
                 drain_page(py, &mut rows_iterator, list.bind(py))
@@ -207,7 +204,7 @@ impl PendingRequestResult {
     }
 
     /// Binds the page to the row factory.
-    pub(crate) fn resolve(self, py: Python<'_>) -> Result<PageCore, DriverExecuteError> {
+    pub(crate) fn resolve(self, py: Python<'_>) -> Result<PageCore, DriverRowFactoryError> {
         PageCore::new(py, self.query_result, self.query_pager, self.reader)
     }
 
@@ -240,7 +237,7 @@ pub(crate) async fn next_row_with_paging(
             if let Some(next_page) = next_page.take()
                 && let Err(err) = rows_iterator.update(py, Arc::new(next_page), reader)
             {
-                return Some(Err(DriverRowIterationError::PythonError(err)));
+                return Some(Err(err.into()));
             }
 
             rows_iterator.next(py)

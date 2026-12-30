@@ -8,9 +8,11 @@ from helpers.ddl import ddl
 from helpers.session import session_builder
 from scylla.adapters import Adapters
 from scylla.errors import (
-    PyConversionFailedError,
+    ReadAdapterError,
+    SerializeFailedError,
     TypeMismatchSerializationError,
 )
+from scylla.results import ClassRowFactory, DictRowFactory, NamedTupleRowFactory, TupleRowFactory
 from scylla.session import Session
 
 KEYSPACE = "register_udt_ks"
@@ -34,6 +36,14 @@ class Point(NamedTuple):
 class Incomplete:
     def __init__(self, street: str):
         self.street = street
+
+
+class UnreadableStreet:
+    zip = 1
+
+    @property
+    def street(self) -> str:
+        raise RuntimeError("street is not readable")
 
 
 class AcceptsAnything:
@@ -226,10 +236,47 @@ async def test_constructor_that_rejects_a_field_is_reported(table_factory: Table
     table = await table_factory("id int PRIMARY KEY, home frozen<address>", "rejected_field")
     await incomplete_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, {"street": "a", "zip": 1}))
 
-    with pytest.raises(PyConversionFailedError) as exc_info:
+    with pytest.raises(ReadAdapterError) as exc_info:
         await read_back(incomplete_session, table, "home")
 
     assert isinstance(exc_info.value.__cause__, TypeError)
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+@pytest.mark.parametrize(
+    "factory",
+    [DictRowFactory(), TupleRowFactory(), NamedTupleRowFactory(), ClassRowFactory(AcceptsAnything), tuple],
+    ids=["dict", "tuple", "namedtuple", "class", "builder"],
+)
+async def test_value_error_is_the_same_for_every_row_factory(table_factory: TableFactory, factory: Any):
+    adapters = Adapters()
+    adapters.register_udt(KEYSPACE, "address", Incomplete)
+    incomplete_session = await connect_with(adapters)
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "rejected_field_factories")
+    await incomplete_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, {"street": "a", "zip": 1}))
+    result = await incomplete_session.execute(f"SELECT home FROM {table} WHERE id = 1", factory=factory)
+
+    with pytest.raises(ReadAdapterError) as exc_info:
+        await result.first_row()
+
+    assert exc_info.value.column_name == "home"
+    assert exc_info.value.column_index == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_field_that_cannot_be_read_is_reported(table_factory: TableFactory):
+    adapters = Adapters()
+    adapters.register_udt(KEYSPACE, "address", UnreadableStreet)
+    unreadable_session = await connect_with(adapters)
+    table = await table_factory("id int PRIMARY KEY, home frozen<address>", "unreadable_field")
+
+    with pytest.raises(SerializeFailedError) as exc_info:
+        await unreadable_session.execute(f"INSERT INTO {table} (id, home) VALUES (?, ?)", (1, UnreadableStreet()))
+
+    assert exc_info.value.bind_marker == 1
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,7 @@ use crate::errors::request::{
 };
 use crate::errors::{
     AlreadyPrepared, InternalDriverError, InvalidStatementType, PagingStateNotAllowed,
-    RowFactoryError, StatementConversionError, get_type_name, with_cause,
+    StatementConversionError, get_type_name, with_cause,
 };
 use crate::serialize::error::serialization_error_to_pyerr;
 
@@ -113,8 +113,8 @@ impl From<DriverStatementConversionError> for PyErr {
     }
 }
 
-/// Errors that can occur during execution of a query (session.execute),
-/// excluding deserialization errors which are represented separately in RowIterationError.
+/// Errors of a request for one page. Turning its rows into Python objects fails with
+/// `DriverRowFactoryError` or `DriverRowIterationError`.
 #[derive(Debug, thiserror::Error)]
 #[must_use]
 pub(crate) enum DriverExecuteError {
@@ -134,9 +134,6 @@ pub(crate) enum DriverExecuteError {
     /// The Tokio runtime task responsible for executing the query failed to join.
     #[error("runtime error while executing query: {0}")]
     RuntimeTaskJoinFailed(#[from] tokio::task::JoinError),
-    /// Resolving the row factory against the result metadata failed.
-    #[error("Failed to prepare the row factory for the result metadata")]
-    RowFactoryFailed { source: PyErr },
 }
 
 impl DriverExecuteError {
@@ -155,10 +152,6 @@ impl DriverExecuteError {
     pub(crate) fn serialization_failed(source: scylla::serialize::SerializationError) -> Self {
         Self::SerializationFailed { source }
     }
-
-    pub(crate) fn row_factory_failed(source: PyErr) -> Self {
-        Self::RowFactoryFailed { source }
-    }
 }
 
 impl From<DriverExecuteError> for PyErr {
@@ -175,9 +168,6 @@ impl From<DriverExecuteError> for PyErr {
                 serialization_error_to_pyerr(py, &source, message)
             }
             DriverExecuteError::RuntimeTaskJoinFailed(_) => py_err!(InternalDriverError, message),
-            DriverExecuteError::RowFactoryFailed { source } => {
-                with_cause(py_err!(RowFactoryError, message), source)
-            }
         })
     }
 }

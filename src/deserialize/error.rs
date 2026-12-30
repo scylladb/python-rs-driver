@@ -1,18 +1,19 @@
 use std::error::Error;
 use std::fmt;
 
+use pyo3::exceptions::PyTypeError;
 use pyo3::intern;
 use pyo3::prelude::*;
 
 use crate::errors::execution::DriverExecuteError;
 use crate::errors::{
-    DecodeFailedError, PyConversionFailedError, RowFactoryError, RowIterationError,
-    UnsupportedTypeDeserializationError, get_type_name, with_cause,
+    DeserializeFailedError, ReadAdapterError, RowFactoryError, UnsupportedTypeDeserializationError,
+    get_type_name, with_cause,
 };
 
 /* Row factory errors */
 
-/// Errors that can occur while accepting a row factory from Python.
+/// A row factory that is not valid, or that failed to prepare for a page or to build a row.
 #[derive(Debug, thiserror::Error)]
 pub enum DriverRowFactoryError {
     #[error(
@@ -32,6 +33,12 @@ pub enum DriverRowFactoryError {
          row values"
     )]
     UncallableBuilder { type_name: String },
+
+    #[error("Failed to prepare the row factory for the result metadata")]
+    PrepareFailed { source: PyErr },
+
+    #[error("Failed to build a row with the row factory")]
+    BuildFailed { source: PyErr },
 }
 
 impl DriverRowFactoryError {
@@ -51,11 +58,28 @@ impl DriverRowFactoryError {
         let type_name = get_type_name(obj);
         Self::UncallableBuilder { type_name }
     }
+
+    pub(crate) fn prepare_failed(source: PyErr) -> Self {
+        Self::PrepareFailed { source }
+    }
+
+    pub(crate) fn build_failed(source: PyErr) -> Self {
+        Self::BuildFailed { source }
+    }
 }
 
 impl From<DriverRowFactoryError> for PyErr {
     fn from(e: DriverRowFactoryError) -> PyErr {
-        RowFactoryError::new_err(e.to_string())
+        let message = e.to_string();
+        match e {
+            DriverRowFactoryError::InvalidFactory { .. }
+            | DriverRowFactoryError::InvalidClass { .. } => PyTypeError::new_err(message),
+            DriverRowFactoryError::UncallableBuilder { .. } => RowFactoryError::new_err(message),
+            DriverRowFactoryError::PrepareFailed { source }
+            | DriverRowFactoryError::BuildFailed { source } => {
+                with_cause(RowFactoryError::new_err(message), source)
+            }
+        }
     }
 }
 
@@ -66,25 +90,20 @@ pub(crate) enum DriverRowIterationError {
     /// An error occurred during deserialization of a CQL value into a Python object.
     #[error(transparent)]
     Deserialization(#[from] DriverDeserializationError),
-    /// An error occurred while fetching the next page of results from the Rust driver during iteration.
-    #[error("Row iteration error: failed to fetch next page of results")]
-    FailedToFetchNextPage(#[source] DriverExecuteError),
-    /// An error occurred in Python code during processing of a row.
-    #[error("Row iteration error: a Python error occurred during processing of a row")]
-    PythonError(#[from] PyErr),
+    /// The request for the next page failed; raised as on the first page.
+    #[error(transparent)]
+    FailedToFetchNextPage(DriverExecuteError),
+    /// The row factory failed to prepare for the next page, or to build a row.
+    #[error(transparent)]
+    RowFactory(#[from] DriverRowFactoryError),
 }
 
 impl From<DriverRowIterationError> for PyErr {
     fn from(e: DriverRowIterationError) -> PyErr {
-        let message = e.to_string();
         match e {
             DriverRowIterationError::Deserialization(e) => e.into(),
-            DriverRowIterationError::FailedToFetchNextPage(e) => {
-                with_cause(RowIterationError::new_err(message), e.into())
-            }
-            DriverRowIterationError::PythonError(e) => {
-                with_cause(RowIterationError::new_err(message), e)
-            }
+            DriverRowIterationError::FailedToFetchNextPage(e) => e.into(),
+            DriverRowIterationError::RowFactory(e) => e.into(),
         }
     }
 }
@@ -139,10 +158,12 @@ pub(crate) enum DeserializationErrorKind {
     ScyllaDecodeFailed {
         source: scylla::deserialize::DeserializationError,
     },
-    /// An error occurred during conversion to a Python object
-    /// (e.g. invalid UTF-8, unsupported type for Python conversion, etc.).
+    /// The driver could not make the Python object of a decoded value.
     #[error("Python conversion failed")]
     PythonConversionFailed { source: Box<pyo3::PyErr> },
+    /// A registered UDT class raised.
+    #[error("Read adapter failed")]
+    ReadAdapterFailed { source: Box<pyo3::PyErr> },
 }
 
 impl DeserializationErrorLocation {
@@ -203,6 +224,15 @@ impl DriverDeserializationError {
     pub(crate) fn python_conversion_failed(source: pyo3::PyErr) -> Self {
         Self {
             kind: DeserializationErrorKind::PythonConversionFailed {
+                source: Box::new(source),
+            },
+            location: DeserializationErrorLocation::default(),
+        }
+    }
+
+    pub(crate) fn read_adapter_failed(source: pyo3::PyErr) -> Self {
+        Self {
+            kind: DeserializationErrorKind::ReadAdapterFailed {
                 source: Box::new(source),
             },
             location: DeserializationErrorLocation::default(),
@@ -287,10 +317,13 @@ impl From<DriverDeserializationError> for PyErr {
                 (UnsupportedTypeDeserializationError::new_err(message), None)
             }
             DeserializationErrorKind::ScyllaDecodeFailed { .. } => {
-                (DecodeFailedError::new_err(message), None)
+                (DeserializeFailedError::new_err(message), None)
             }
             DeserializationErrorKind::PythonConversionFailed { source } => {
-                (PyConversionFailedError::new_err(message), Some(*source))
+                (DeserializeFailedError::new_err(message), Some(*source))
+            }
+            DeserializationErrorKind::ReadAdapterFailed { source } => {
+                (ReadAdapterError::new_err(message), Some(*source))
             }
         };
 

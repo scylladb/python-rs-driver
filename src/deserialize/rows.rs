@@ -1,9 +1,11 @@
 use crate::adapters::Adapters;
 use crate::adapters::resolved::ResolvedAdapters;
-use crate::deserialize::error::{DriverDeserializationError, DriverRowIterationError};
+use crate::deserialize::error::{
+    DriverDeserializationError, DriverRowFactoryError, DriverRowIterationError,
+};
 use crate::deserialize::row_factory::{PyRowFactory, RowBuilder};
 use crate::deserialize::value::{PyDeserializeValue, PyDeserializedValue};
-use pyo3::{Py, PyAny, PyResult, Python};
+use pyo3::{Py, PyAny, Python};
 use scylla::deserialize::FrameSlice;
 use scylla::deserialize::row::ColumnIterator;
 use scylla::response::query_result::QueryResult;
@@ -46,7 +48,7 @@ impl ResolvedPage {
         py: Python<'_>,
         query_result: Arc<QueryResult>,
         reader: &RowReader,
-    ) -> PyResult<Self> {
+    ) -> Result<Self, DriverRowFactoryError> {
         let Some(rows) = query_result.deserialized_metadata_and_rows() else {
             return Ok(Self::NonRows(query_result));
         };
@@ -102,7 +104,7 @@ impl RowsIteratorKind {
         py: Python,
         query_result: Arc<QueryResult>,
         reader: &RowReader,
-    ) -> PyResult<()> {
+    ) -> Result<(), DriverRowFactoryError> {
         *self = Self::new(ResolvedPage::new(py, query_result, reader)?);
         Ok(())
     }
@@ -229,18 +231,14 @@ impl<'a, 'py> ColumnDeserializer<'a, 'py> {
 }
 
 impl Iterator for ColumnDeserializer<'_, '_> {
-    type Item = Result<PyDeserializedValue, DriverRowIterationError>;
+    type Item = Result<PyDeserializedValue, DriverDeserializationError>;
 
     // Without it, each value returns the large result enum through memory.
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         let column = match self.columns.next()? {
             Ok(column) => column,
-            Err(err) => {
-                return Some(Err(
-                    DriverDeserializationError::scylla_decode_failed(err).into()
-                ));
-            }
+            Err(err) => return Some(Err(DriverDeserializationError::scylla_decode_failed(err))),
         };
 
         Some(
@@ -253,7 +251,6 @@ impl Iterator for ColumnDeserializer<'_, '_> {
             .map_err(|err| {
                 err.at_column_name(column.spec.name())
                     .at_column_index(column.index)
-                    .into()
             }),
         )
     }

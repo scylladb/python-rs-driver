@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, RwLock};
 
-use pyo3::exceptions::{PyNotImplementedError, PyValueError};
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::{PyOnceLock, RwLockExt};
 use pyo3::types::{PyDict, PyString, PyTuple};
@@ -9,7 +9,9 @@ use pyo3::{Borrowed, PyClass, PyTypeInfo, intern};
 use scylla::frame::response::result::ColumnSpec;
 
 use crate::cluster::metadata::query_metadata::{PyColumnSpec, column_spec_tuple};
-use crate::deserialize::error::{DriverRowFactoryError, DriverRowIterationError};
+use crate::deserialize::error::{
+    DriverDeserializationError, DriverRowFactoryError, DriverRowIterationError,
+};
 use crate::utils::PyValueOrError;
 
 /// Base class of all row factories. A subclass overrides `prepare`, which
@@ -175,11 +177,13 @@ impl PyBuiltinRowBuilder {
             )));
         }
 
-        // The values are already Python objects, so only Python errors can occur.
+        // Called from a user builder: raise the plain exception, the driver wraps it later.
         self.builder
             .build(py, values.iter().map(Ok))
             .map_err(|err| match err {
-                DriverRowIterationError::PythonError(err) => err,
+                DriverRowIterationError::RowFactory(DriverRowFactoryError::BuildFailed {
+                    source,
+                }) => source,
                 err => err.into(),
             })
     }
@@ -266,7 +270,7 @@ impl RowBuilder {
         py: Python<'_>,
         factory: &PyRowFactory,
         specs: &[ColumnSpec<'_>],
-    ) -> PyResult<Self> {
+    ) -> Result<Self, DriverRowFactoryError> {
         Ok(match factory {
             PyRowFactory::NamedTuple => Self::named_tuple(py, &spec_names(specs))?,
             PyRowFactory::Dict => Self::Dict(column_names(py, specs)),
@@ -276,15 +280,18 @@ impl RowBuilder {
                 names: column_names(py, specs),
             },
             PyRowFactory::Deferred(deferred) => {
-                let columns = column_spec_tuple(py, specs)?;
-                let builder = deferred
-                    .bind(py)
-                    .call_method1(intern!(py, "prepare"), (columns,))?;
+                let builder = column_spec_tuple(py, specs)
+                    .and_then(|columns| {
+                        deferred
+                            .bind(py)
+                            .call_method1(intern!(py, "prepare"), (columns,))
+                    })
+                    .map_err(DriverRowFactoryError::prepare_failed)?;
 
                 if !builder.is_callable() {
-                    return Err(
-                        DriverRowFactoryError::uncallable_builder(builder.as_borrowed()).into(),
-                    );
+                    return Err(DriverRowFactoryError::uncallable_builder(
+                        builder.as_borrowed(),
+                    ));
                 }
 
                 Self::Custom(builder.unbind())
@@ -293,38 +300,40 @@ impl RowBuilder {
         })
     }
 
-    fn named_tuple(py: Python<'_>, names: &[&str]) -> PyResult<Self> {
-        Ok(Self::NamedTuple(namedtuple_class(py, names)?))
+    fn named_tuple(py: Python<'_>, names: &[&str]) -> Result<Self, DriverRowFactoryError> {
+        let class = namedtuple_class(py, names).map_err(DriverRowFactoryError::prepare_failed)?;
+        Ok(Self::NamedTuple(class))
     }
 
     /// Builds one Python row out of the values of its columns, in column order.
     pub(crate) fn build<'py, V: IntoPyObject<'py>>(
         &self,
         py: Python<'py>,
-        values: impl ExactSizeIterator<Item = Result<V, DriverRowIterationError>>,
+        values: impl ExactSizeIterator<Item = Result<V, DriverDeserializationError>>,
     ) -> Result<Py<PyAny>, DriverRowIterationError> {
         let row = match self {
             // tuple.__new__(Row, (v, ...))
             Self::NamedTuple(class) => {
                 let fields = row_values(py, values)?;
-                tuple_new(py)?.call1((class, fields))?
+                tuple_new(py).and_then(|new| new.call1((class, fields)))
             }
             // {name: v, ...}
-            Self::Dict(names) => named_values(py, names, values)?.into_any(),
+            Self::Dict(names) => Ok(named_values(py, names, values)?.into_any()),
             // (v, ...)
-            Self::Tuple => row_values(py, values)?.into_any(),
+            Self::Tuple => Ok(row_values(py, values)?.into_any()),
             // cls(name=v, ...)
             Self::Class { class, names } => {
                 let kwargs = named_values(py, names, values)?;
-                class.bind(py).call((), Some(&kwargs))?
+                class.bind(py).call((), Some(&kwargs))
             }
             // build((v, ...))
             Self::Custom(build) => {
                 let args = row_values(py, values)?;
-                build.bind(py).call1((args,))?
+                build.bind(py).call1((args,))
             }
         };
 
+        let row = row.map_err(DriverRowFactoryError::build_failed)?;
         Ok(row.unbind())
     }
 }
@@ -332,22 +341,47 @@ impl RowBuilder {
 fn named_values<'py, V: IntoPyObject<'py>>(
     py: Python<'py>,
     names: &[Py<PyString>],
-    values: impl Iterator<Item = Result<V, DriverRowIterationError>>,
+    values: impl Iterator<Item = Result<V, DriverDeserializationError>>,
 ) -> Result<Bound<'py, PyDict>, DriverRowIterationError> {
     let row = PyDict::new(py);
 
     for (name, value) in names.iter().zip(values) {
-        row.set_item(name, value?)?;
+        row.set_item(name, value?)
+            .map_err(DriverRowFactoryError::build_failed)?;
     }
 
     Ok(row)
 }
 
+/// Collects the values into a tuple.
+///
+/// `PyTuple::new` accepts only a `PyErr` as the error of an item. A value error
+/// that went into it would come out as a `PyErr`, and we could not tell it apart
+/// from a failure of the tuple itself. So the closure saves the typed error in
+/// `value_error` and gives `PyTuple::new` a placeholder error that only stops it.
+/// Collecting the values into a `Vec` first is simpler, but it adds work to each
+/// row and was measurably slower.
 fn row_values<'py, V: IntoPyObject<'py>>(
     py: Python<'py>,
-    values: impl ExactSizeIterator<Item = Result<V, DriverRowIterationError>>,
+    values: impl ExactSizeIterator<Item = Result<V, DriverDeserializationError>>,
 ) -> Result<Bound<'py, PyTuple>, DriverRowIterationError> {
-    Ok(PyTuple::new(py, values.map(PyValueOrError::new))?)
+    let mut value_error = None;
+    let row = PyTuple::new(
+        py,
+        values.map(|value| {
+            PyValueOrError::new(value.map_err(|err| {
+                value_error = Some(err);
+                // Placeholder: it only stops PyTuple::new. The caller returns `value_error`.
+                PyRuntimeError::new_err("a row value failed")
+            }))
+        }),
+    );
+
+    if let Some(err) = value_error {
+        return Err(err.into());
+    }
+
+    Ok(row.map_err(DriverRowFactoryError::build_failed)?)
 }
 
 fn spec_names<'a>(specs: &'a [ColumnSpec<'_>]) -> Vec<&'a str> {

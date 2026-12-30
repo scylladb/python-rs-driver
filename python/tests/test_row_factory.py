@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 from helpers.ddl import ddl
 from helpers.session import CONTACT_POINTS, keyspace_session
-from scylla.errors import RowFactoryError, RowIterationError
+from scylla.errors import RowFactoryError
 from scylla.results import (
     ClassRowFactory,
     ColumnSpec,
@@ -364,15 +364,30 @@ class FailsOnSecondPage(JoinedRowFactory):
 
 @pytest.mark.asyncio
 @pytest.mark.requires_db
-async def test_all_wraps_prepare_errors_of_later_pages(session: Session, paged_table: str):
+@pytest.mark.parametrize("mode", ["all", "async-for", "fetch-next-page"])
+async def test_prepare_error_of_later_page_raises_row_factory_error(session: Session, paged_table: str, mode: str):
     statement = Statement(f"SELECT id, ck FROM {paged_table}")
     statement.page_size = 2
     result = await session.execute(statement, factory=FailsOnSecondPage())
 
-    with pytest.raises(RowIterationError) as exc_info:
-        await result.all()
+    with pytest.raises(RowFactoryError) as exc_info:
+        await read_all_rows(result, mode)
 
     assert isinstance(exc_info.value.__cause__, ValueError)
+
+
+class ReturnsUncallableBuilder(RowFactory):
+    def prepare(self, columns: tuple[ColumnSpec, ...]) -> RowBuilder:
+        return "not a builder"  # pyright: ignore[reportReturnType]
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_db
+async def test_uncallable_builder_raises_one_row_factory_error(session: Session, users: str):
+    with pytest.raises(RowFactoryError, match="invalid row builder 'str'") as exc_info:
+        await session.execute(f"SELECT * FROM {users}", factory=ReturnsUncallableBuilder())
+
+    assert exc_info.value.__cause__ is None
 
 
 @pytest.mark.asyncio
@@ -384,7 +399,7 @@ async def test_async_iteration_ends_after_error_on_later_page(session: Session, 
 
     assert await anext(rows) == "id=0|ck=0"
     assert await anext(rows) == "id=0|ck=1"
-    with pytest.raises(RowIterationError):
+    with pytest.raises(RowFactoryError):
         await anext(rows)
     with pytest.raises(StopAsyncIteration):
         await anext(rows)
@@ -423,8 +438,9 @@ async def test_async_iteration_ends_after_error_within_page(session: Session, pa
     rows = aiter(await session.execute(statement, factory=FailsOnSecondRow()))
 
     assert await anext(rows) == (0, 0)
-    with pytest.raises(RowIterationError):
+    with pytest.raises(RowFactoryError) as exc_info:
         await anext(rows)
+    assert isinstance(exc_info.value.__cause__, ValueError)
     with pytest.raises(StopAsyncIteration):
         await anext(rows)
 
@@ -689,7 +705,7 @@ async def test_batch_falls_back_to_builtin_namedtuple(session: Session, lwt_tabl
 
 
 def test_class_row_factory_rejects_a_non_callable_target():
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         ClassRowFactory(42)  # pyright: ignore[reportArgumentType]
 
     assert "invalid ClassRowFactory target" in str(exc_info.value)
@@ -714,7 +730,7 @@ class PrepareWithoutBase:
 def test_statement_rejects_an_unusable_factory(factory: Any):
     statement = Statement("SELECT 1")
 
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         statement.row_factory = factory
 
     assert "invalid row factory" in str(exc_info.value)
@@ -738,7 +754,7 @@ async def test_callable_with_prepare_is_used_as_a_builder(session: Session, user
 
 
 def test_execution_profile_rejects_an_unusable_factory():
-    with pytest.raises(RowFactoryError) as exc_info:
+    with pytest.raises(TypeError) as exc_info:
         ExecutionProfile(row_factory=object())  # pyright: ignore[reportArgumentType]
 
     assert "invalid row factory" in str(exc_info.value)

@@ -19,16 +19,24 @@ pub(crate) use macros::py_err;
 
 create_exception!(scylla.errors, ScyllaError, PyException);
 
-create_exception!(scylla.errors, RowIterationError, ScyllaError);
-
 create_exception!(scylla.errors, DeserializationError, ScyllaError);
 create_exception!(
     scylla.errors,
-    UnsupportedTypeDeserializationError,
+    ValueDeserializationError,
     DeserializationError
 );
-create_exception!(scylla.errors, DecodeFailedError, DeserializationError);
-create_exception!(scylla.errors, PyConversionFailedError, DeserializationError);
+create_exception!(
+    scylla.errors,
+    UnsupportedTypeDeserializationError,
+    ValueDeserializationError
+);
+create_exception!(
+    scylla.errors,
+    DeserializeFailedError,
+    ValueDeserializationError
+);
+create_exception!(scylla.errors, ReadAdapterError, ValueDeserializationError);
+create_exception!(scylla.errors, RowFactoryError, DeserializationError);
 
 create_exception!(scylla.errors, ContactPointError, ScyllaError);
 create_exception!(scylla.errors, HostnameResolutionFailed, ContactPointError);
@@ -86,11 +94,7 @@ create_exception_multi!(
     (ValueSerializationError, PyValueError)
 );
 create_exception!(scylla.errors, SerializeFailedError, ValueSerializationError);
-create_exception!(
-    scylla.errors,
-    PySerializationFailedError,
-    ValueSerializationError
-);
+create_exception!(scylla.errors, WriteAdapterError, ValueSerializationError);
 
 /* Failures while executing a request */
 
@@ -189,7 +193,6 @@ create_exception!(scylla.errors, ClusterStateTokenError, ScyllaError);
 create_exception!(scylla.errors, AddressTranslationError, ScyllaError);
 create_exception!(scylla.errors, HostFilterError, ScyllaError);
 create_exception!(scylla.errors, TlsError, ScyllaError);
-create_exception!(scylla.errors, RowFactoryError, ScyllaError);
 
 create_exception!(scylla.errors, LoadBalancingPolicyError, ScyllaError);
 create_exception!(scylla.errors, RetryPolicyError, ScyllaError);
@@ -229,20 +232,23 @@ pub(crate) fn get_type_name(obj: Borrowed<PyAny>) -> String {
 #[pymodule]
 pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ScyllaError", py.get_type::<ScyllaError>())?;
-    module.add("RowIterationError", py.get_type::<RowIterationError>())?;
     module.add(
         "DeserializationError",
         py.get_type::<DeserializationError>(),
     )?;
     module.add(
+        "ValueDeserializationError",
+        py.get_type::<ValueDeserializationError>(),
+    )?;
+    module.add(
         "UnsupportedTypeDeserializationError",
         py.get_type::<UnsupportedTypeDeserializationError>(),
     )?;
-    module.add("DecodeFailedError", py.get_type::<DecodeFailedError>())?;
     module.add(
-        "PyConversionFailedError",
-        py.get_type::<PyConversionFailedError>(),
+        "DeserializeFailedError",
+        py.get_type::<DeserializeFailedError>(),
     )?;
+    module.add("ReadAdapterError", py.get_type::<ReadAdapterError>())?;
     module.add("ContactPointError", py.get_type::<ContactPointError>())?;
     module.add(
         "HostnameResolutionFailed",
@@ -393,10 +399,7 @@ pub(crate) fn errors(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
         "SerializeFailedError",
         py.get_type::<SerializeFailedError>(),
     )?;
-    module.add(
-        "PySerializationFailedError",
-        py.get_type::<PySerializationFailedError>(),
-    )?;
+    module.add("WriteAdapterError", py.get_type::<WriteAdapterError>())?;
     module.add(
         "ClusterStateTokenError",
         py.get_type::<ClusterStateTokenError>(),
