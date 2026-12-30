@@ -125,6 +125,33 @@ class CqlResponseKind(IntEnum):
     AuthSuccess = ...
     """Indicates the success of the authentication phase."""
 
+class CqlRequestKind(IntEnum):
+    """Possible CQL requests sent by the driver to the server."""
+
+    Startup = ...
+    """Initializes the connection. The driver sends it after `Options` and before all other requests."""
+
+    AuthResponse = ...
+    """Answers a server authentication challenge."""
+
+    Options = ...
+    """Asks the server which options it supports."""
+
+    Query = ...
+    """Executes an unprepared statement."""
+
+    Prepare = ...
+    """Prepares a statement."""
+
+    Execute = ...
+    """Executes a prepared statement."""
+
+    Batch = ...
+    """Executes a batch of statements."""
+
+    Register = ...
+    """Registers the connection to receive server events."""
+
 class ScyllaError(Exception): ...
 class InternalDriverError(ScyllaError): ...
 class RowIterationError(ScyllaError): ...
@@ -159,6 +186,14 @@ class TooManyStatementsInBatch(BadQuery):
 
 class PartitionKeyExtractionFailed(BadQuery): ...
 class PagingStateNotAllowed(BadQuery): ...
+
+class RequestEncodingFailed(BadQuery):
+    """The driver could not encode the request, so it did not send it.
+
+    For example, the statement or the paging state is too long, or a batch has a
+    value that does not match its column.
+    """
+
 class StatementConversionError(BadQuery): ...
 class InvalidStatementType(StatementConversionError, TypeError): ...
 class AlreadyPrepared(StatementConversionError, TypeError): ...
@@ -242,11 +277,121 @@ class KeyspaceNameMismatch(UseKeyspaceError):
     expected: str
     received: str
 
-class ConnectionPoolError(ExecutionError): ...
-class ConnectionPoolBroken(ConnectionPoolError): ...
+class BrokenConnectionKind(IntEnum):
+    """Why an established connection died."""
+
+    KeepaliveTimeout = ...
+    """The node did not answer a keepalive request in time."""
+
+    KeepaliveFailed = ...
+    """The keepalive request failed."""
+
+    WriteFailed = ...
+    """Writing to the socket failed."""
+
+    FrameParseFailed = ...
+    """The driver could not parse a response frame header."""
+
+    UnexpectedStreamId = ...
+    """The node sent a frame with a stream id that has no request."""
+
+    EventHandlingFailed = ...
+    """The driver could not handle a server event."""
+
+    TooManyOrphanedStreams = ...
+    """Too many requests timed out on the connection, so the driver closed it."""
+
+    ChannelClosed = ...
+    """The connection was already dead for another reason."""
+
+class ConnectFailed(ExecutionError):
+    """The driver could not open a connection to a node.
+
+    `SessionBuilder.connect()` raises it directly. When a request finds no open connection, it
+    raises `ConnectionPoolBroken` instead, with this error as `last_connection_error`.
+
+    For a network error, `__cause__` is the `OSError`, for example `ConnectionRefusedError`.
+    """
+
+class ConnectTimeout(ConnectFailed, TimeoutError): ...
+class AddressTranslationFailed(ConnectFailed, AddressTranslationError): ...
+
+class ConnectionSetupErrorKind(IntEnum):
+    """Why a request failed while the driver opened a connection."""
+
+    RequestEncodingFailed = ...
+    """The driver could not encode its own request, for example the credentials from the authenticator."""
+
+    BodyExtensionsParseFailed = ...
+    """The driver could not parse the extensions of the response body."""
+
+    ConnectionBusy = ...
+    """No stream id was free on the connection."""
+
+    BrokenConnection = ...
+    """The connection died before the node answered. `__cause__` is the `BrokenConnection`."""
+
+    DatabaseError = ...
+    """The node returned an error, for example because it is overloaded.
+    `__cause__` is the `DatabaseError` subclass for that error, for example `Overloaded`."""
+
+    UnexpectedResponse = ...
+    """The node sent a response of the wrong type."""
+
+    SupportedResponseParseFailed = ...
+    """The driver could not parse the SUPPORTED response."""
+
+    AuthenticateResponseParseFailed = ...
+    """The driver could not parse the AUTHENTICATE response."""
+
+    AuthSuccessResponseParseFailed = ...
+    """The driver could not parse the AUTH_SUCCESS response."""
+
+    AuthChallengeResponseParseFailed = ...
+    """The driver could not parse the AUTH_CHALLENGE response."""
+
+    ErrorResponseParseFailed = ...
+    """The driver could not parse the ERROR response."""
+
+class ConnectionSetupFailed(ConnectFailed):
+    """A request failed while the driver opened a connection to a node.
+
+    To open a connection, the driver sends its own requests, for example `STARTUP`.
+    `request_kind` tells which one failed, and `kind` tells why.
+    """
+
+    request_kind: CqlRequestKind
+    kind: ConnectionSetupErrorKind
+
+class ConnectionAuthenticationFailed(ConnectFailed):
+    """Authentication failed while the driver opened a connection.
+
+    The node rejected the credentials, no authenticator is set, or the authenticator raised.
+    """
+
+    request_kind: CqlRequestKind
+
+class RequestFailedError(ExecutionError):
+    """The last attempt to run the request failed.
+
+    The driver can try a request on more than one node. An earlier attempt possibly reached a
+    node, so this error does not tell if a node executed the request.
+    """
+
+class ConnectionPoolError(RequestFailedError):
+    """The last attempt failed because the driver had no connection to the node."""
+
+class ConnectionPoolBroken(ConnectionPoolError):
+    """All connections to the node are closed, and the driver has not opened a new one yet.
+
+    `last_connection_error` tells why. It is a `ConnectFailed` if the driver could not open a
+    connection, or a `BrokenConnection` if an open connection died.
+    """
+
+    last_connection_error: ConnectFailed | BrokenConnection
+
 class ConnectionPoolInitializing(ConnectionPoolError): ...
 class NodeDisabledByHostFilter(ConnectionPoolError): ...
-class RequestFailedError(ExecutionError): ...
 class PrepareError(ExecutionError): ...
 class PreparedStatementIdsMismatch(PrepareError): ...
 
@@ -256,12 +401,20 @@ class RepreparedIdChanged(PrepareError, RequestFailedError):
     reprepared_id: bytes
 
 class RepreparedIdMissingInBatch(PrepareError, RequestFailedError): ...
-class BrokenConnection(RequestFailedError): ...
+
+class BrokenConnection(RequestFailedError):
+    """An open connection to a node died.
+
+    When a request raises it, the request was using the connection, so the node possibly
+    executed the request. `kind` tells why the connection died.
+    """
+
+    kind: BrokenConnectionKind | None
+
 class ConnectionBusy(RequestFailedError): ...
 class NonfinishedPagingState(RequestFailedError): ...
 class ProtocolError(RequestFailedError): ...
 class ResponseParseError(ProtocolError): ...
-class RequestSerializationError(ProtocolError): ...
 
 class UnexpectedResponse(ProtocolError):
     response_kind: CqlResponseKind
