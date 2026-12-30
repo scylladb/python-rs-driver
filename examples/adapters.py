@@ -6,6 +6,7 @@ How to write and read values of your own types.
   1) Writer adapters - convert your type into a value the driver can write
   2) `__cql_value__` - the same, defined on the class itself
   3) UDT classes - write and read a user defined type as objects of your class
+  4) Readers - convert each value of a CQL type that the driver reads
 """
 
 import asyncio
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from scylla.adapters import Adapters
-from scylla.cql_types import CqlColumnType, CqlDecimalType
+from scylla.cql_types import CqlColumnType, CqlDecimalType, CqlIntType, CqlListType
 from scylla.session import Session, SessionBuilder
 
 
@@ -71,7 +72,8 @@ async def setup_schema(session: Session) -> None:
             price_label text,
             temperature double,
             address frozen<address>,
-            branches set<frozen<address>>
+            branches set<frozen<address>>,
+            ratings list<int>
         );
         """
     )
@@ -121,6 +123,20 @@ async def example_udt(session: Session) -> None:
 
 
 # ----------------------------
+# 4) Readers
+# ----------------------------
+async def example_reader(session: Session) -> None:
+    print("\n=== 4) Readers ===")
+    await session.execute("INSERT INTO shops (id, ratings) VALUES (?, ?)", (4, [5, 4, 5]))
+
+    # The reader for list<int> returns a tuple. The int elements are not changed.
+    row = await (await session.execute("SELECT ratings FROM shops WHERE id = 4")).first_row()
+    print(row)
+    assert row is not None
+    assert row.ratings == (5, 4, 5)
+
+
+# ----------------------------
 # Main
 # ----------------------------
 async def main() -> None:
@@ -130,6 +146,7 @@ async def main() -> None:
     adapters = Adapters()
     adapters.register_writer(Money, money_writer)
     adapters.register_udt("examples_ks", "address", Address)
+    adapters.register_reader(CqlListType[CqlIntType], tuple)
 
     # The session copies the adapters when it connects.
     session = await SessionBuilder().contact_points((host, int(port_str))).adapters(adapters).connect()
@@ -138,6 +155,7 @@ async def main() -> None:
     await example_writer(session)
     await example_cql_value(session)
     await example_udt(session)
+    await example_reader(session)
 
 
 if __name__ == "__main__":
