@@ -20,7 +20,7 @@
     "prBodyDefinitions": {
         "Release notes": "{{#each releases}}{{#if releaseNotes.url}}[{{{version}}}]({{{releaseNotes.url}}}) {{/if}}{{/each}}"
     },
-    "description": "Global branch-creation cadence: Renovate may only open update branches on Saturdays.",
+    "description": "Global branch-creation cadence: by default, Renovate may only open update branches on Saturdays. `scylladb/**` actions, shared workflows and Docker images can update at any time.",
     // See https://crontab.cronhub.io/ for cheatsheet on crontab syntax and translation to natural language.
     "schedule": [
         "* * * * 6"
