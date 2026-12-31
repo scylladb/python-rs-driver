@@ -785,6 +785,7 @@ dependencies = [
  "pyo3-log",
  "scylla 1.10.0",
  "scylla-cql-core",
+ "scylla-proxy",
  "stable_deref_trait",
  "thiserror",
  "tokio",
@@ -863,6 +864,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "scylla-proxy"
+version = "0.0.9"
+source = "git+https://github.com/scylladb/scylla-rust-driver?rev=090fc4c544fedad49cf7d607df48f85b452b9fde#090fc4c544fedad49cf7d607df48f85b452b9fde"
+dependencies = [
+ "bytes",
+ "futures",
+ "itertools",
+ "rand",
+ "scylla-cql",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

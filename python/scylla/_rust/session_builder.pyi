@@ -5,6 +5,7 @@ from typing import Any
 
 from scylla.adapters import Adapters
 from scylla.auth import AuthenticatorProvider
+from scylla.client_routes import ClientRoutesConfig
 from scylla.future import DriverFuture
 from scylla.legacy import LegacySession
 from scylla.policies.address_translator import AddressTranslator
@@ -46,6 +47,8 @@ class SessionBuilderConfig:
     def tls_context(self) -> TlsConfig | None: ...
     @property
     def adapters(self) -> Adapters | None: ...
+    @property
+    def client_routes(self) -> ClientRoutesConfig | None: ...
     @property
     def shard_aware_local_port_range(self) -> tuple[int, int]: ...
     @property
@@ -751,6 +754,30 @@ class SessionBuilder:
         ----------
         tls_context : TlsContext | None
             TLS configuration to use, or ``None`` to disable TLS.
+
+        Returns
+        -------
+        SessionBuilder
+        """
+
+    def client_routes(self, config: ClientRoutesConfig | None) -> SessionBuilder:
+        """
+        Connect through ScyllaDB Cloud private endpoints (AWS PrivateLink or GCP Private Service Connect).
+
+        The session reads ``system.client_routes`` to find the address and port
+        of each node behind the endpoints in ``config``. Give the endpoint
+        addresses as contact points. Pass ``None`` to disable client routes (the default).
+
+        You cannot use client routes together with :meth:`address_translator`
+        or :meth:`tls_context`. In that case, :meth:`connect` and
+        :meth:`connect_legacy` raise :class:`~scylla.errors.SessionConfigError`.
+
+        Experimental: this API can change in a minor release.
+
+        Parameters
+        ----------
+        config : ClientRoutesConfig | None
+            The private endpoint connections, or ``None`` to disable client routes.
 
         Returns
         -------
